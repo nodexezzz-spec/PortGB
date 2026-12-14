@@ -191,6 +191,7 @@ class MainActivity : Activity() {
                     tokenInput.setText("")
                     tokenInput.isEnabled = true
                 }
+                startWorkflowMonitor("GB/GBC", token)
                 pollBuildResult(issueNumber, token)
             } catch (e: Exception) {
                 runOnUiThread { result.text = "No se pudo iniciar la compilación: ${e.message ?: "error de conexión"}"; tokenInput.isEnabled = true }
@@ -220,6 +221,7 @@ class MainActivity : Activity() {
                 conn.disconnect()
                 if (code !in 200..299) throw IllegalStateException("GitHub respondió HTTP " + code + ": " + JSONObject(response).optString("message", "revisa Contents: Read and write"))
                 runOnUiThread { result.text = "ROM subida. GitHub Actions está creando el port GBA…"; tokenInput.setText("") }
+                startWorkflowMonitor("GBA", token)
                 pollGbaBuildResult(requestId, token)
             } catch (e: Exception) {
                 runOnUiThread { result.text = "No se pudo iniciar el port GBA: " + (e.message ?: "error"); tokenInput.isEnabled = true }
@@ -252,6 +254,7 @@ class MainActivity : Activity() {
                             runOnUiThread { result.text = "APK GBA compilado. Descargando directamente al teléfono…" }
                             downloadReleaseApk("game-port-gba-" + requestId, "Game-Port-GBA-debug.apk", "GamePort-GBA-" + requestId + ".apk", token)
                             runOnUiThread {
+                                setProgress(100, "APK GBA descargado")
                                 result.text = "¡APK GBA descargado! Guardado en Descargas/GamePortStudio."
                                 result.setTextColor(Color.rgb(150, 255, 170))
                                 tokenInput.isEnabled = true
@@ -298,6 +301,7 @@ class MainActivity : Activity() {
                         runOnUiThread { result.text = "¡Compilación terminada! Descargando el APK directamente al teléfono…" }
                         val savedUri = downloadReleaseApk("game-port-" + issueNumber, "Game-Port-GB-debug.apk", "GamePort-" + issueNumber + ".apk", token)
                         runOnUiThread {
+                            setProgress(100, "APK descargado correctamente")
                             result.text = "¡APK descargado correctamente!\\n\\nGuardado en Descargas/GamePortStudio/GamePort-$issueNumber.apk"
                             result.setTextColor(Color.rgb(150, 255, 170))
                         }
