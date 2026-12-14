@@ -318,13 +318,19 @@ class MainActivity : Activity() {
                             if (assets.getJSONObject(i).optString("name") == "Game-Port-GBA-debug.apk") ready = true
                         }
                         if (ready) {
-                            val directLink = "https://github.com/nodexezzz-spec/PortGB/releases/download/game-port-gba-" + requestId + "/Game-Port-GBA-debug.apk"
+                            val fileName = "Game-Port-GBA-" + requestId + ".apk"
+                            val saved = downloadReleaseApk(
+                                "game-port-gba-" + requestId,
+                                "Game-Port-GBA-debug.apk",
+                                fileName,
+                                token
+                            ) ?: throw IllegalStateException("Android no devolvió una ubicación para el APK descargado.")
                             runOnUiThread {
-                                setProgress(100, "APK GBA listo")
-                                finishBuildState("APK GBA listo")
-                                result.text = "¡APK GBA compilado! Pulsa el botón para abrir el enlace directo y descargarlo desde GitHub."
+                                setProgress(100, "APK GBA descargado")
+                                finishBuildState("APK GBA descargado")
+                                result.text = "¡APK GBA descargado! Guardado en la carpeta de descargas de GamePort Studio."
                                 result.setTextColor(Color.rgb(150, 255, 170))
-                                offerDownloadLink(directLink)
+                                downloadButton.visibility = View.GONE
                                 tokenInput.isEnabled = true
                             }
                             return@Thread
@@ -380,13 +386,20 @@ class MainActivity : Activity() {
                         }
                     }
                     if (ready) {
-                        val directLink = "https://github.com/nodexezzz-spec/PortGB/releases/download/game-port-" + issueNumber + "/Game-Port-GB-debug.apk"
+                        val fileName = "Game-Port-GB-" + issueNumber + ".apk"
+                        val saved = downloadReleaseApk(
+                            "game-port-" + issueNumber,
+                            "Game-Port-GB-debug.apk",
+                            fileName,
+                            token
+                        ) ?: throw IllegalStateException("Android no devolvió una ubicación para el APK descargado.")
                         runOnUiThread {
-                            setProgress(100, "APK listo para descargar")
-                            finishBuildState("APK listo para descargar")
-                            result.text = "¡Compilación terminada! Pulsa el botón para abrir el enlace directo del APK en GitHub."
+                            setProgress(100, "APK GB/GBC descargado")
+                            finishBuildState("APK GB/GBC descargado")
+                            result.text = "¡APK GB/GBC descargado! Guardado en la carpeta de descargas de GamePort Studio."
                             result.setTextColor(Color.rgb(150, 255, 170))
-                            offerDownloadLink(directLink)
+                            downloadButton.visibility = View.GONE
+                            tokenInput.isEnabled = true
                         }
                         return@Thread
                     }
