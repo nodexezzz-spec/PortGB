@@ -146,8 +146,12 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           APP_ID: ${{ steps.package.outputs.app_id }}
+          ANDROID_I_WANT_MY_TCG: "yes"
         with:
-          api-level: 35
+          api-level: 30
+          target: default
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           arch: x86_64
           profile: pixel_2
           disable-animations: true
