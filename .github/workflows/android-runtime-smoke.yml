@@ -23,7 +23,7 @@ jobs:
 
       - name: Require a private repository
         env:
-          REPOSITORY_PRIVATE: \${{ github.event.repository.private }}
+          REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
         run: |
           test "$REPOSITORY_PRIVATE" = "true" || {
             echo "::error::Refusing to retrieve a ROM-bearing APK from a public repository."
@@ -34,9 +34,9 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: Native-GBA-Port-gba-1797274708679
-          path: \${{ runner.temp }}/previous-build
+          path: ${{ runner.temp }}/previous-build
           run-id: 49366743954
-          github-token: \${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Recover and verify the exact Mario Kart ROM from its private APK
         shell: bash
@@ -86,7 +86,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          SDK_ROOT="\${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
           test -n "$SDKMANAGER"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
@@ -178,6 +178,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Mario-Kart-Android-runtime-diagnostics
-          path: \${{ runner.temp }}/diagnostics/
+          path: ${{ runner.temp }}/diagnostics/
           if-no-files-found: warn
           retention-days: 14
