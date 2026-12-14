@@ -315,6 +315,128 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    private fun validateToken(token: String) {
+        val c = (URL("https://api.github.com/repos/nodexezzz-spec/PortGB").openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"; connectTimeout = 15000; readTimeout = 20000
+            setRequestProperty("Authorization", "Bearer " + token)
+            setRequestProperty("Accept", "application/vnd.github+json")
+        }
+        val code = c.responseCode
+        val body = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+        c.disconnect()
+        if (code !in 200..299) throw IllegalStateException("GitHub HTTP " + code + ": " + JSONObject(body).optString("message", "token/permisos"))
+    }
+
+    private fun saveToken(token: String) {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        var key = ks.getKey("gameport_token_key", null) as? SecretKey
+        if (key == null) {
+            val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+            gen.init(KeyGenParameterSpec.Builder("gameport_token_key", KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
+            key = gen.generateKey()
+        }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        val encrypted = cipher.doFinal(token.toByteArray(Charsets.UTF_8))
+        getSharedPreferences("secure_settings", MODE_PRIVATE).edit()
+            .putString("token_iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+            .putString("token_data", Base64.encodeToString(encrypted, Base64.NO_WRAP)).apply()
+    }
+
+    private fun loadToken(): String? {
+        return try {
+            val prefs = getSharedPreferences("secure_settings", MODE_PRIVATE)
+            val iv = Base64.decode(prefs.getString("token_iv", null) ?: return null, Base64.NO_WRAP)
+            val encrypted = Base64.decode(prefs.getString("token_data", null) ?: return null, Base64.NO_WRAP)
+            val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            val key = ks.getKey("gameport_token_key", null) as? SecretKey ?: return null
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
+            String(cipher.doFinal(encrypted), Charsets.UTF_8)
+        } catch (_: Exception) { null }
+    }
+
+    private fun resetProgress(message: String) {
+        runOnUiThread { buildProgress.progress = 2; progressLabel.text = message }
+    }
+
+    private fun setProgress(value: Int, message: String) {
+        runOnUiThread {
+            buildProgress.progress = value.coerceIn(0, 100)
+            progressLabel.text = message + " • " + value.coerceIn(0, 100) + "%"
+        }
+    }
+
+    private fun startWorkflowMonitor(platform: String, token: String) {
+        Thread {
+            for (attempt in 0 until 360) {
+                try {
+                    Thread.sleep(10000)
+                    val runsConn = (URL("https://api.github.com/repos/nodexezzz-spec/PortGB/actions/runs?per_page=20").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"; connectTimeout = 15000; readTimeout = 20000
+                        setRequestProperty("Authorization", "Bearer " + token)
+                        setRequestProperty("Accept", "application/vnd.github+json")
+                    }
+                    val runsCode = runsConn.responseCode
+                    val runsBody = (if (runsCode in 200..299) runsConn.inputStream else runsConn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+                    runsConn.disconnect()
+                    if (runsCode !in 200..299) throw IllegalStateException("Actions HTTP " + runsCode)
+                    val runs = JSONObject(runsBody).optJSONArray("workflow_runs") ?: org.json.JSONArray()
+                    var selectedRun: JSONObject? = null
+                    for (i in 0 until runs.length()) {
+                        val candidate = runs.getJSONObject(i)
+                        val path = candidate.optString("path")
+                        if ((platform == "GBA" && path.endsWith("build-gba-port.yml")) ||
+                            (platform != "GBA" && path.endsWith("build-gb-port.yml"))) {
+                            selectedRun = candidate
+                            break
+                        }
+                    }
+                    val run = selectedRun
+                    if (run == null) { setProgress(3, "Esperando inicio de GitHub Actions"); continue }
+                    val runId = run.optLong("id")
+                    val jobsConn = (URL("https://api.github.com/repos/nodexezzz-spec/PortGB/actions/runs/" + runId + "/jobs?per_page=50").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"; connectTimeout = 15000; readTimeout = 20000
+                        setRequestProperty("Authorization", "Bearer " + token)
+                        setRequestProperty("Accept", "application/vnd.github+json")
+                    }
+                    val jobsCode = jobsConn.responseCode
+                    val jobsBody = (if (jobsCode in 200..299) jobsConn.inputStream else jobsConn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+                    jobsConn.disconnect()
+                    if (jobsCode !in 200..299) throw IllegalStateException("Jobs HTTP " + jobsCode)
+                    val jobs = JSONObject(jobsBody).optJSONArray("jobs") ?: org.json.JSONArray()
+                    var total = 0
+                    var completed = 0
+                    var active = "Preparando compilación"
+                    var failed = false
+                    for (j in 0 until jobs.length()) {
+                        val steps = jobs.getJSONObject(j).optJSONArray("steps") ?: org.json.JSONArray()
+                        for (k in 0 until steps.length()) {
+                            val step = steps.getJSONObject(k)
+                            total++
+                            if (step.optString("status") == "completed") completed++
+                            if (step.optString("status") == "in_progress") active = step.optString("name", active)
+                            if (step.optString("conclusion") == "failure") failed = true
+                        }
+                    }
+                    val percent = if (total > 0) (completed * 95 / total).coerceIn(4, 95) else 5
+                    if (failed || run.optString("conclusion") == "failure") {
+                        setProgress(percent, "Error de compilación • " + active)
+                        return@Thread
+                    }
+                    if (run.optString("status") == "completed") {
+                        setProgress(97, "Compilación terminada • esperando publicación del APK")
+                        return@Thread
+                    }
+                    setProgress(percent, active)
+                } catch (_: Exception) {
+                    setProgress(2, "Consultando GitHub Actions…")
+                }
+            }
+        }.start()
+    }
+
     private fun downloadReleaseApk(tag: String, assetName: String, fileName: String, token: String): Uri? {
         val releaseUrl = URL("https://api.github.com/repos/nodexezzz-spec/PortGB/releases/tags/" + tag)
         val releaseConn = (releaseUrl.openConnection() as HttpURLConnection).apply {
