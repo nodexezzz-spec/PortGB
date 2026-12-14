@@ -1,0 +1,77 @@
+name: GamePort Studio Android smoke test
+
+on:
+  workflow_run:
+    workflows: ["Build GamePort Studio APK"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  launch:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Download APK from successful build
+        if: github.event_name == 'workflow_run'
+        uses: actions/download-artifact@v4
+        with:
+          name: GamePort-Studio-0.8.0
+          path: ${{ runner.temp }}/apk
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Checkout app for manual test
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/checkout@v4
+
+      - name: Build APK for manual test
+        if: github.event_name == 'workflow_dispatch'
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build debug APK for manual test
+        if: github.event_name == 'workflow_dispatch'
+        run: gradle --no-daemon assembleDebug
+
+      - name: Select APK
+        id: apk
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            APK="$GITHUB_WORKSPACE/app/build/outputs/apk/debug/app-debug.apk"
+          else
+            APK="$(find "$RUNNER_TEMP/apk" -type f -name '*.apk' -print -quit)"
+          fi
+          test -n "$APK" && test -s "$APK"
+          echo "path=$APK" >> "$GITHUB_OUTPUT"
+
+      - name: Install and launch in Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            APK="${{ steps.apk.outputs.path }}"
+            adb wait-for-device
+            adb install -r "$APK"
+            adb logcat -c
+            adb shell monkey -p com.nodex.gameportstudio 1
+            sleep 12
+            adb shell pidof com.nodex.gameportstudio
+            adb shell dumpsys activity activities | grep -q 'com.nodex.gameportstudio/.MainActivity'
+            adb logcat -d -v threadtime > "$RUNNER_TEMP/gameport-studio-logcat.txt"
+            if grep -Eiq 'FATAL EXCEPTION|Fatal signal|SIGSEGV|SIGABRT|UnsatisfiedLinkError' "$RUNNER_TEMP/gameport-studio-logcat.txt"; then
+              echo "::error::GamePort Studio crashed during startup."
+              exit 1
+            fi
