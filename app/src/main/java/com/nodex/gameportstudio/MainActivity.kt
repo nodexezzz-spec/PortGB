@@ -47,7 +47,7 @@ class MainActivity : Activity() {
         page.addView(selected)
         page.addView(space(14))
         page.addView(label("2. Token de GitHub", 17f, Color.WHITE, true))
-        page.addView(label("Token fine-grained para nodexezzz-spec/PortGB con permiso Issues: Read and write. Solo se usa para enviar la solicitud y no se guarda.", 13f, Color.LTGRAY, false))
+        page.addView(label("Token fine-grained para nodexezzz-spec/PortGB con permisos Issues: Read and write y Contents: Read. Se usa para enviar la ROM y descargar el APK; no se guarda.", 13f, Color.LTGRAY, false))
         tokenInput = EditText(this).apply {
             hint = "ghp_… / github_pat_…"
             setTextColor(Color.WHITE); setHintTextColor(Color.GRAY)
@@ -112,7 +112,7 @@ class MainActivity : Activity() {
     private fun submitPortBuild() {
         val rom = romBytes ?: run { result.text = "Primero selecciona una ROM GB/GBC válida."; return }
         val token = tokenInput.text.toString().trim()
-        if (token.isBlank()) { result.text = "Introduce un token fine-grained con permiso Issues: Read and write para nodexezzz-spec/PortGB."; return }
+        if (token.isBlank()) { result.text = "Introduce un token fine-grained con Issues: Read and write y Contents: Read para nodexezzz-spec/PortGB."; return }
         result.text = "Comprimiendo ROM y enviando solicitud a GitHub…"
         tokenInput.isEnabled = false
         Thread {
