@@ -490,31 +490,49 @@ class MainActivity : Activity() {
         val releaseCode = releaseConn.responseCode
         val releaseBody = (if (releaseCode in 200..299) releaseConn.inputStream else releaseConn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
         releaseConn.disconnect()
-        if (releaseCode !in 200..299) throw IllegalStateException("No se pudo obtener el APK de GitHub (HTTP $releaseCode): ${JSONObject(releaseBody).optString("message")}")
-        val assets = JSONObject(releaseBody).optJSONArray("assets") ?: throw IllegalStateException("La publicación no contiene archivos APK.")
+        if (releaseCode !in 200..299) throw IllegalStateException("No se pudo obtener la publicación (HTTP $releaseCode): ${JSONObject(releaseBody).optString("message")}")
+        val assets = JSONObject(releaseBody).optJSONArray("assets") ?: throw IllegalStateException("La publicación no contiene archivos.")
         var assetId = -1L
         for (i in 0 until assets.length()) {
             val asset = assets.getJSONObject(i)
-            if (asset.optString("name") == assetName) {
-                assetId = asset.optLong("id", -1L)
-                break
-            }
+            if (asset.optString("name") == assetName) { assetId = asset.optLong("id", -1L); break }
         }
         if (assetId <= 0L) throw IllegalStateException("GitHub todavía no ha publicado el archivo APK.")
-        val assetConn = (URL("https://api.github.com/repos/nodexezzz-spec/PortGB/releases/assets/" + assetId).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"; connectTimeout = 30000; readTimeout = 120000
-            instanceFollowRedirects = true
-            setRequestProperty("Accept", "application/octet-stream")
-            setRequestProperty("Authorization", "Bearer $token")
-            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+        var downloadUrl = URL("https://api.github.com/repos/nodexezzz-spec/PortGB/releases/assets/" + assetId)
+        var downloadConn: HttpURLConnection? = null
+        var redirects = 0
+        while (true) {
+            val conn = (downloadUrl.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"; connectTimeout = 30000; readTimeout = 180000
+                instanceFollowRedirects = false
+                setRequestProperty("Accept", "application/octet-stream")
+                setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+                if (downloadUrl.host.equals("api.github.com", true)) setRequestProperty("Authorization", "Bearer $token")
+            }
+            val code = conn.responseCode
+            if (code in 300..399) {
+                val location = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (location.isNullOrBlank() || ++redirects > 5) throw IllegalStateException("Redirección de descarga inválida.")
+                downloadUrl = URL(downloadUrl, location)
+                continue
+            }
+            if (code !in 200..299) {
+                val error = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
+                conn.disconnect()
+                throw IllegalStateException("Error descargando el APK (HTTP $code): $error")
+            }
+            downloadConn = conn
+            break
         }
-        val assetCode = assetConn.responseCode
-        if (assetCode !in 200..299) {
-            val error = assetConn.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
-            assetConn.disconnect()
-            throw IllegalStateException("Error descargando el APK (HTTP $assetCode): $error")
-        }
+        val assetConn = downloadConn ?: throw IllegalStateException("No se pudo abrir la descarga del APK.")
+        val tempFile = java.io.File(cacheDir, "download-${System.currentTimeMillis()}.apk")
         try {
+            assetConn.inputStream.use { input -> tempFile.outputStream().use { output -> input.copyTo(output) } }
+            if (!tempFile.isFile || tempFile.length() < 100_000L) throw IllegalStateException("Descarga vacía o incompleta (${tempFile.length()} bytes).")
+            tempFile.inputStream().use { input ->
+                if (input.read() != 0x50 || input.read() != 0x4B) throw IllegalStateException("GitHub no devolvió un APK válido.")
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val values = ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
@@ -526,10 +544,9 @@ class MainActivity : Activity() {
                     ?: throw IllegalStateException("Android no permitió crear el archivo en Descargas.")
                 try {
                     contentResolver.openOutputStream(uri)?.use { output ->
-                        assetConn.inputStream.use { input -> input.copyTo(output) }
+                        tempFile.inputStream().use { input -> input.copyTo(output) }
                     } ?: throw IllegalStateException("No se pudo guardar el archivo APK.")
-                    val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
-                    contentResolver.update(uri, done, null, null)
+                    contentResolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
                     return uri
                 } catch (e: Exception) {
                     contentResolver.delete(uri, null, null)
@@ -540,10 +557,11 @@ class MainActivity : Activity() {
                     ?: throw IllegalStateException("No hay carpeta de descargas disponible.")
                 if (!dir.exists()) dir.mkdirs()
                 val file = java.io.File(dir, fileName)
-                assetConn.inputStream.use { input -> file.outputStream().use { output -> input.copyTo(output) } }
+                tempFile.copyTo(file, overwrite = true)
                 return Uri.fromFile(file)
             }
         } finally {
+            tempFile.delete()
             assetConn.disconnect()
         }
     }
