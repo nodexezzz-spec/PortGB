@@ -23,6 +23,25 @@ digest=hashlib.sha1(data).hexdigest()
 (out/"variants"/"usergame").mkdir(parents=True,exist_ok=True)
 (out/"android").mkdir(parents=True,exist_ok=True)
 shutil.copytree(Path("ports/rkanoid/android"),out/"android",dirs_exist_ok=True)
+
+shutil.copytree(Path("ports/rkanoid/src"),out/"src",dirs_exist_ok=True)
+(out/"CMakeLists.txt").write_text(f'''cmake_minimum_required(VERSION 3.20)
+project(GamePortNative VERSION 1.0.0 LANGUAGES C CXX)
+
+set(GBARECOMP_ROOT "\${CMAKE_CURRENT_SOURCE_DIR}/../../native/gbarecomp" CACHE PATH "Pinned GBARecomp engine")
+set(RECOMP_UI_ROOT "\${CMAKE_CURRENT_SOURCE_DIR}/../../native/recomp-ui" CACHE PATH "Pinned shared launcher UI")
+set(GBARECOMP_RUNTIME_UI_ROOT "\${RECOMP_UI_ROOT}" CACHE PATH "Shared runtime UI")
+
+include("\${GBARECOMP_ROOT}/cmake/GbaGame.cmake")
+
+gbarecomp_add_game(main
+    CONFIG variants/usergame/game.toml
+    WINDOW_TITLE "{title} — Native"
+    STACK 33554432
+    SOURCES src/main.cpp
+)
+''',encoding="utf-8")
+
 target=out/"roms"/"usergame.gba"
 shutil.copyfile(rom,target)
 shared=f'''[game]
