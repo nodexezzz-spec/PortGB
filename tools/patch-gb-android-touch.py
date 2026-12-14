@@ -5,6 +5,9 @@ import sys
 
 path = Path(sys.argv[1])
 source = path.read_text()
+if "GAMEPORT_ANDROID_TOUCH_FPS_PATCH" in source:
+    print(f"Already patched: {path}")
+    raise SystemExit(0)
 
 def replace_once(old, new, label):
     global source
@@ -63,7 +66,8 @@ static void update_runtime_action_state(GBContext* ctx) {""",
 replace_once(
     """    if (g_port_frame_valid &&
         g_port_frame.abi_version == GB_PORT_ABI_VERSION &&""",
-    """#if defined(__ANDROID__)
+    """/* GAMEPORT_ANDROID_TOUCH_FPS_PATCH */
+#if defined(__ANDROID__)
     {
         ImDrawList* controls = ImGui::GetForegroundDrawList();
         const ImVec2 display = ImGui::GetIO().DisplaySize;
