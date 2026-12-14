@@ -266,7 +266,7 @@ class MainActivity : Activity() {
                     }
                     if (ready) {
                         runOnUiThread { result.text = "¡Compilación terminada! Descargando el APK directamente al teléfono…" }
-                        val savedUri = downloadReleaseApk(issueNumber, token)
+                        val savedUri = downloadReleaseApk("game-port-" + issueNumber, "Game-Port-GB-debug.apk", "GamePort-" + issueNumber + ".apk", token)
                         runOnUiThread {
                             result.text = "¡APK descargado correctamente!\\n\\nGuardado en Descargas/GamePortStudio/GamePort-$issueNumber.apk"
                             result.setTextColor(Color.rgb(150, 255, 170))
@@ -285,8 +285,8 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun downloadReleaseApk(issueNumber: Int, token: String): Uri? {
-        val releaseUrl = URL("https://api.github.com/repos/nodexezzz-spec/PortGB/releases/tags/game-port-$issueNumber")
+    private fun downloadReleaseApk(tag: String, assetName: String, fileName: String, token: String): Uri? {
+        val releaseUrl = URL("https://api.github.com/repos/nodexezzz-spec/PortGB/releases/tags/" + tag)
         val releaseConn = (releaseUrl.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"; connectTimeout = 20000; readTimeout = 30000
             setRequestProperty("Accept", "application/vnd.github+json")
@@ -301,13 +301,13 @@ class MainActivity : Activity() {
         var assetId = -1L
         for (i in 0 until assets.length()) {
             val asset = assets.getJSONObject(i)
-            if (asset.optString("name") == "Game-Port-GB-debug.apk") {
+            if (asset.optString("name") == assetName) {
                 assetId = asset.optLong("id", -1L)
                 break
             }
         }
         if (assetId <= 0L) throw IllegalStateException("GitHub todavía no ha publicado el archivo APK.")
-        val assetConn = (URL("https://api.github.com/repos/nodexezzz-spec/PortGB/releases/assets/$assetId").openConnection() as HttpURLConnection).apply {
+        val assetConn = (URL("https://api.github.com/repos/nodexezzz-spec/PortGB/releases/assets/" + assetId).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"; connectTimeout = 30000; readTimeout = 120000
             instanceFollowRedirects = true
             setRequestProperty("Accept", "application/octet-stream")
@@ -323,7 +323,7 @@ class MainActivity : Activity() {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val values = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, "GamePort-$issueNumber.apk")
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
                     put(MediaStore.MediaColumns.MIME_TYPE, "application/vnd.android.package-archive")
                     put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/GamePortStudio")
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
