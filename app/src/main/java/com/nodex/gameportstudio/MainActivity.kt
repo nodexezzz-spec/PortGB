@@ -345,7 +345,7 @@ class MainActivity : Activity() {
                 val dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
                     ?: throw IllegalStateException("No hay carpeta de descargas disponible.")
                 if (!dir.exists()) dir.mkdirs()
-                val file = java.io.File(dir, "GamePort-$issueNumber.apk")
+                val file = java.io.File(dir, fileName)
                 assetConn.inputStream.use { input -> file.outputStream().use { output -> input.copyTo(output) } }
                 return Uri.fromFile(file)
             }
