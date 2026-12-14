@@ -24,6 +24,30 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
+      - name: Smoke test GamePort Studio on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            APK="$GITHUB_WORKSPACE/app/build/outputs/apk/debug/app-debug.apk"
+            test -s "$APK"
+            adb wait-for-device
+            adb install -r "$APK"
+            adb logcat -c
+            adb shell monkey -p com.nodex.gameportstudio 1
+            sleep 8
+            adb shell pidof com.nodex.gameportstudio
+            adb shell dumpsys activity activities | grep -q 'com.nodex.gameportstudio/.MainActivity'
+            adb logcat -d -v threadtime > "$RUNNER_TEMP/gameport-studio-logcat.txt"
+            if grep -Eiq 'FATAL EXCEPTION|Fatal signal|SIGSEGV|SIGABRT|UnsatisfiedLinkError' "$RUNNER_TEMP/gameport-studio-logcat.txt"; then
+              echo "::error::GamePort Studio reported a fatal startup error."
+              exit 1
+            fi
+
       - uses: actions/upload-artifact@v4
         with:
           name: GamePort-Studio-0.8.0
