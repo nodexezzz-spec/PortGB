@@ -99,6 +99,34 @@ class MainActivity : Activity() {
             setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/nodexezzz-spec/PortGB/actions"))) }
         }, matchWrap())
         setContentView(scroll)
+        restorePreviousBuild()
+    }
+
+    private fun buildPrefs() = getSharedPreferences("build_history", MODE_PRIVATE)
+    private fun saveBuildState(platform: String, requestId: String, startedAt: Long, status: String) {
+        buildPrefs().edit().putString("platform", platform).putString("request_id", requestId)
+            .putLong("started_at", startedAt).putString("status", status).putBoolean("pending", true).apply()
+    }
+    private fun updateBuildStatus(status: String) { buildPrefs().edit().putString("status", status).apply() }
+    private fun finishBuildState(status: String) { buildPrefs().edit().putString("status", status).putBoolean("pending", false).apply() }
+
+    private fun restorePreviousBuild() {
+        val prefs = buildPrefs()
+        val platform = prefs.getString("platform", null) ?: return
+        val requestId = prefs.getString("request_id", null) ?: return
+        val startedAt = prefs.getLong("started_at", 0L)
+        val status = prefs.getString("status", "Compilación guardada") ?: "Compilación guardada"
+        progressLabel.text = "Último port: $platform • $status"
+        buildProgress.progress = if (prefs.getBoolean("pending", false)) 5 else if (status.contains("listo", true)) 100 else 0
+        result.text = "Estado del último port recuperado. El progreso se consulta de nuevo en GitHub."
+        if (!prefs.getBoolean("pending", false)) return
+        val token = loadToken()
+        if (token.isNullOrBlank()) {
+            progressLabel.text = "Último port: $platform • falta el token para actualizar"
+            return
+        }
+        startWorkflowMonitor(platform, token, startedAt)
+        if (platform == "GBA") pollGbaBuildResult(requestId, token) else requestId.toIntOrNull()?.let { pollBuildResult(it, token) }
     }
 
     private fun openRomPicker() {
@@ -198,6 +226,7 @@ class MainActivity : Activity() {
                 if (code !in 200..299) throw IllegalStateException(explainWriteFailure("issues", code, response))
                 val issue = JSONObject(response)
                 val issueNumber = issue.optInt("number")
+                saveBuildState("GB/GBC", issueNumber.toString(), monitorStart, "Solicitud enviada; esperando compilación")
                 runOnUiThread {
                     result.text = "Solicitud enviada (#$issueNumber). GitHub está compilando el APK. La app comprobará el resultado automáticamente."
                     tokenInput.setText("")
@@ -250,6 +279,7 @@ class MainActivity : Activity() {
                     }
                 }
                 if (!uploaded) throw lastDnsError ?: java.io.IOException("No se pudo conectar con api.github.com")
+                saveBuildState("GBA", requestId, monitorStart, "ROM subida; esperando GitHub Actions")
                 runOnUiThread { result.text = "ROM subida. GitHub Actions está creando el port GBA…"; tokenInput.setText("") }
                 startWorkflowMonitor("GBA", token, monitorStart)
                 pollGbaBuildResult(requestId, token)
@@ -291,6 +321,7 @@ class MainActivity : Activity() {
                             val directLink = "https://github.com/nodexezzz-spec/PortGB/releases/download/game-port-gba-" + requestId + "/Game-Port-GBA-debug.apk"
                             runOnUiThread {
                                 setProgress(100, "APK GBA listo")
+                                finishBuildState("APK GBA listo")
                                 result.text = "¡APK GBA compilado! Pulsa el botón para abrir el enlace directo y descargarlo desde GitHub."
                                 result.setTextColor(Color.rgb(150, 255, 170))
                                 offerDownloadLink(directLink)
@@ -301,7 +332,8 @@ class MainActivity : Activity() {
                     } else if (code != 404) {
                         throw IllegalStateException("GitHub API HTTP " + code + ": " + JSONObject(body).optString("message"))
                     }
-                    runOnUiThread { result.text = "GitHub está compilando el juego GBA… Solicitud: " + requestId }
+                    updateBuildStatus("GitHub está compilando • solicitud " + requestId)
+                    runOnUiThread { result.text = "GitHub está compilando el juego GBA… Solicitud: " + requestId; progressLabel.text = "Último port GBA • compilación en curso" }
                 } catch (e: java.io.IOException) {
                     networkErrors++
                     val wait = (networkErrors * 30).coerceAtMost(180)
@@ -351,13 +383,15 @@ class MainActivity : Activity() {
                         val directLink = "https://github.com/nodexezzz-spec/PortGB/releases/download/game-port-" + issueNumber + "/Game-Port-GB-debug.apk"
                         runOnUiThread {
                             setProgress(100, "APK listo para descargar")
+                            finishBuildState("APK listo para descargar")
                             result.text = "¡Compilación terminada! Pulsa el botón para abrir el enlace directo del APK en GitHub."
                             result.setTextColor(Color.rgb(150, 255, 170))
                             offerDownloadLink(directLink)
                         }
                         return@Thread
                     }
-                    runOnUiThread { result.text = "GitHub sigue compilando el APK…\\nSolicitud #$issueNumber\\nComprobando cada 10 segundos." }
+                    updateBuildStatus("GitHub sigue compilando")
+                    runOnUiThread { result.text = "GitHub sigue compilando el APK…\\nSolicitud #$issueNumber\\nComprobando cada 10 segundos."; progressLabel.text = "Último port GB/GBC • compilación en curso" }
                 }
                 runOnUiThread { result.text = "La compilación sigue en curso. Abre la app más tarde para volver a consultar el resultado." }
             } catch (e: Exception) {
@@ -524,6 +558,7 @@ class MainActivity : Activity() {
                     }
                     val percent = if (total > 0) (completed * 95 / total).coerceIn(4, 95) else 5
                     if (failed || run.optString("conclusion") == "failure") {
+                        finishBuildState("Error de compilación • " + active)
                         setProgress(percent, "Error de compilación • " + active)
                         return@Thread
                     }
