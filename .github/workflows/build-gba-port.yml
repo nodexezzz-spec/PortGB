@@ -25,7 +25,7 @@ jobs:
 
       - name: Require a private repository
         env:
-          REPOSITORY_PRIVATE: \${{ github.event.repository.private }}
+          REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
         run: |
           if [ "$REPOSITORY_PRIVATE" != "true" ]; then
             echo "::error::GBA ROM uploads are refused unless this repository is private."
@@ -38,11 +38,11 @@ jobs:
         run: |
           set -euo pipefail
           mapfile -t CHANGED < <(git diff-tree --root --no-commit-id --name-only -r "$GITHUB_SHA" | grep -Ei '^build-inputs/[^/]+\.gba$' || true)
-          if [ "\${#CHANGED[@]}" -ne 1 ]; then
-            echo "::error::Expected exactly one newly added or updated .gba file in this push; found \${#CHANGED[@]}."
+          if [ "${#CHANGED[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one newly added or updated .gba file in this push; found ${#CHANGED[@]}."
             exit 1
           fi
-          FILE="\${CHANGED[0]}"
+          FILE="${CHANGED[0]}"
           if [ ! -s "$FILE" ]; then
             echo "::error::The ROM from this push is missing or empty. Refusing to select an older ROM."
             exit 1
@@ -70,7 +70,7 @@ jobs:
       - name: Generate Android project from ROM
         run: |
           set -euo pipefail
-          python3 tools/prepare-gba-android-port.py --rom "\${{ steps.input.outputs.file }}" --output ports/usergame
+          python3 tools/prepare-gba-android-port.py --rom "${{ steps.input.outputs.file }}" --output ports/usergame
           test -s ports/usergame/variants/usergame/game.toml
           test -s ports/usergame/android/game_android.toml
           test -s ports/usergame/android/app/build.gradle
@@ -85,7 +85,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          SDK_ROOT="\${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
           test -n "$SDKMANAGER"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
@@ -110,7 +110,7 @@ jobs:
         run: |
           set -euo pipefail
           gradle --no-daemon -p ports/usergame/android :app:assembleDebug \
-            -PgbaRom="$PWD/\${{ steps.input.outputs.file }}" \
+            -PgbaRom="$PWD/${{ steps.input.outputs.file }}" \
             -PgbaRecompiler="$GBARECOMP_CORE" \
             -PgbaPython="$(command -v python3)" \
             -PgbaCmakeVersion="$GBA_CMAKE_VERSION" \
@@ -131,26 +131,26 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Native-GBA-Port-\${{ steps.input.outputs.request }}
-          path: \${{ runner.temp }}/verified/Game-Port-GBA-debug.apk
+          name: Native-GBA-Port-${{ steps.input.outputs.request }}
+          path: ${{ runner.temp }}/verified/Game-Port-GBA-debug.apk
           if-no-files-found: error
           retention-days: 14
 
       - name: Publish APK release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: game-port-gba-\${{ steps.input.outputs.request }}
-          name: Native GBA port \${{ steps.input.outputs.request }}
+          tag_name: game-port-gba-${{ steps.input.outputs.request }}
+          name: Native GBA port ${{ steps.input.outputs.request }}
           body: |
             Native ARM64 Android build. Contains the ROM supplied by its owner.
             Do not redistribute copyrighted game content.
-          files: \${{ runner.temp }}/verified/Game-Port-GBA-debug.apk
+          files: ${{ runner.temp }}/verified/Game-Port-GBA-debug.apk
           fail_on_unmatched_files: true
 
       - name: Remove temporary ROM
         if: always()
         env:
-          INPUT_FILE: \${{ steps.input.outputs.file }}
+          INPUT_FILE: ${{ steps.input.outputs.file }}
         run: |
           if [ -n "$INPUT_FILE" ] && [ -f "$INPUT_FILE" ]; then
             git config user.name "github-actions[bot]"
