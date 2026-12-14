@@ -30,6 +30,7 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.zip.GZIPOutputStream
+import java.time.Instant
 import android.util.Base64
 
 class MainActivity : Activity() {
@@ -160,6 +161,7 @@ class MainActivity : Activity() {
     private fun startGbBuild(rom: ByteArray, token: String) {
         result.text = "Comprimiendo ROM y enviando solicitud a GitHub…"
         tokenInput.isEnabled = false
+        val monitorStart = System.currentTimeMillis()
         Thread {
             try {
                 val compressed = ByteArrayOutputStream().use { out ->
@@ -191,7 +193,7 @@ class MainActivity : Activity() {
                     tokenInput.setText("")
                     tokenInput.isEnabled = true
                 }
-                startWorkflowMonitor("GB/GBC", token)
+                startWorkflowMonitor("GB/GBC", token, monitorStart)
                 pollBuildResult(issueNumber, token)
             } catch (e: Exception) {
                 runOnUiThread { result.text = "No se pudo iniciar la compilación: ${e.message ?: "error de conexión"}"; tokenInput.isEnabled = true }
@@ -203,6 +205,7 @@ class MainActivity : Activity() {
         val requestId = "gba-" + System.currentTimeMillis().toString()
         result.text = "Subiendo ROM GBA al repositorio privado para iniciar GitHub Actions…"
         tokenInput.isEnabled = false
+        val monitorStart = System.currentTimeMillis()
         Thread {
             try {
                 val path = "build-inputs/" + requestId + ".gba"
@@ -221,7 +224,7 @@ class MainActivity : Activity() {
                 conn.disconnect()
                 if (code !in 200..299) throw IllegalStateException("GitHub respondió HTTP " + code + ": " + JSONObject(response).optString("message", "revisa Contents: Read and write"))
                 runOnUiThread { result.text = "ROM subida. GitHub Actions está creando el port GBA…"; tokenInput.setText("") }
-                startWorkflowMonitor("GBA", token)
+                startWorkflowMonitor("GBA", token, monitorStart)
                 pollGbaBuildResult(requestId, token)
             } catch (e: Exception) {
                 runOnUiThread { result.text = "No se pudo iniciar el port GBA: " + (e.message ?: "error"); tokenInput.isEnabled = true }
@@ -372,7 +375,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun startWorkflowMonitor(platform: String, token: String) {
+    private fun startWorkflowMonitor(platform: String, token: String, startedAt: Long) {
         Thread {
             for (attempt in 0 until 360) {
                 try {
@@ -391,8 +394,9 @@ class MainActivity : Activity() {
                     for (i in 0 until runs.length()) {
                         val candidate = runs.getJSONObject(i)
                         val path = candidate.optString("path")
-                        if ((platform == "GBA" && path.endsWith("build-gba-port.yml")) ||
-                            (platform != "GBA" && path.endsWith("build-gb-port.yml"))) {
+                        val createdAt = try { Instant.parse(candidate.optString("created_at")).toEpochMilli() } catch (_: Exception) { 0L }
+                        if (createdAt >= startedAt - 5000 && ((platform == "GBA" && path.endsWith("build-gba-port.yml")) ||
+                            (platform != "GBA" && path.endsWith("build-gb-port.yml")))) {
                             selectedRun = candidate
                             break
                         }
