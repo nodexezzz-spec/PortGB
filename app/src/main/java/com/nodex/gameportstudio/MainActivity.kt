@@ -39,7 +39,6 @@ class MainActivity : Activity() {
     private lateinit var tokenInput: EditText
     private lateinit var buildProgress: ProgressBar
     private lateinit var progressLabel: TextView
-    private lateinit var downloadButton: Button
     private var selectedUri: Uri? = null
     private var selectedName = "game.gb"
     private var selectedPlatform = "GB/GBC"
@@ -76,15 +75,6 @@ class MainActivity : Activity() {
         page.addView(space(12))
         result = label("Selecciona una ROM y envía la solicitud. GitHub compilará un APK nativo específico para ese juego.", 14f, Color.WHITE, false).apply { setPadding(16, 16, 16, 16); setBackgroundColor(Color.rgb(27, 21, 39)) }
         page.addView(result, matchWrap())
-        downloadButton = Button(this).apply {
-            text = "ABRIR ENLACE DIRECTO DEL APK"
-            visibility = View.GONE
-            setOnClickListener {
-                val link = tag as? String
-                if (!link.isNullOrBlank()) startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
-            }
-        }
-        page.addView(downloadButton, matchWrap())
         page.addView(space(12))
         progressLabel = label("Compilación: esperando una ROM", 13f, Color.rgb(190, 180, 210), false)
         page.addView(progressLabel, matchWrap())
@@ -331,7 +321,6 @@ class MainActivity : Activity() {
                                 finishBuildState("APK GBA descargado")
                                 result.text = "¡APK GBA descargado! Guardado en la carpeta de descargas de GamePort Studio."
                                 result.setTextColor(Color.rgb(150, 255, 170))
-                                downloadButton.visibility = View.GONE
                                 tokenInput.isEnabled = true
                             }
                             return@Thread
@@ -400,7 +389,6 @@ class MainActivity : Activity() {
                             finishBuildState("APK GB/GBC descargado")
                             result.text = "¡APK GB/GBC descargado! Guardado en la carpeta de descargas de GamePort Studio."
                             result.setTextColor(Color.rgb(150, 255, 170))
-                            downloadButton.visibility = View.GONE
                             tokenInput.isEnabled = true
                         }
                         return@Thread
@@ -423,12 +411,6 @@ class MainActivity : Activity() {
                 }
             }
         }.start()
-    }
-
-    private fun offerDownloadLink(url: String) {
-        downloadButton.tag = url
-        downloadButton.visibility = View.VISIBLE
-        downloadButton.text = "DESCARGAR APK DIRECTAMENTE"
     }
 
     private fun githubGet(token: String, endpoint: String): Pair<Int, String> {
