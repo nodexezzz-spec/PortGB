@@ -221,23 +221,45 @@ class MainActivity : Activity() {
                 val path = "build-inputs/" + requestId + ".gba"
                 val payload = JSONObject().put("message", "Temporary GBA build input " + requestId)
                     .put("content", Base64.encodeToString(rom, Base64.NO_WRAP)).toString()
-                val conn = (URL("https://api.github.com/repos/nodexezzz-spec/PortGB/contents/" + path).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "PUT"; connectTimeout = 30000; readTimeout = 120000; doOutput = true
-                    setRequestProperty("Accept", "application/vnd.github+json")
-                    setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
-                    setRequestProperty("Authorization", "Bearer " + token)
-                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                var uploaded = false
+                var lastDnsError: java.net.UnknownHostException? = null
+                for (attempt in 1..8) {
+                    try {
+                        runOnUiThread {
+                            result.text = if (attempt == 1) "Subiendo ROM GBA a GitHub…" else
+                                "GitHub no resuelve DNS. Reintentando subida automáticamente ($attempt/8)…"
+                        }
+                        val conn = (URL("https://api.github.com/repos/nodexezzz-spec/PortGB/contents/" + path).openConnection() as HttpURLConnection).apply {
+                            requestMethod = "PUT"; connectTimeout = 30000; readTimeout = 120000; doOutput = true
+                            setRequestProperty("Accept", "application/vnd.github+json")
+                            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+                            setRequestProperty("Authorization", "Bearer " + token)
+                            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                        }
+                        conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                        val code = conn.responseCode
+                        val response = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+                        conn.disconnect()
+                        if (code !in 200..299) throw IllegalStateException(explainWriteFailure("contents", code, response))
+                        uploaded = true
+                        break
+                    } catch (e: java.net.UnknownHostException) {
+                        lastDnsError = e
+                        if (attempt == 8) throw e
+                        Thread.sleep((attempt * 5000L).coerceAtMost(30000L))
+                    }
                 }
-                conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
-                val code = conn.responseCode
-                val response = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
-                conn.disconnect()
-                if (code !in 200..299) throw IllegalStateException(explainWriteFailure("contents", code, response))
+                if (!uploaded) throw lastDnsError ?: java.io.IOException("No se pudo conectar con api.github.com")
                 runOnUiThread { result.text = "ROM subida. GitHub Actions está creando el port GBA…"; tokenInput.setText("") }
                 startWorkflowMonitor("GBA", token, monitorStart)
                 pollGbaBuildResult(requestId, token)
             } catch (e: Exception) {
-                runOnUiThread { result.text = "No se pudo iniciar el port GBA: " + (e.message ?: "error"); tokenInput.isEnabled = true }
+                runOnUiThread {
+                    result.text = if (e is java.net.UnknownHostException)
+                        "No se puede resolver api.github.com después de 8 intentos. Comprueba la conexión o el DNS privado del teléfono y vuelve a intentarlo."
+                    else "No se pudo iniciar el port GBA: " + (e.message ?: "error")
+                    tokenInput.isEnabled = true
+                }
             }
         }.start()
     }
