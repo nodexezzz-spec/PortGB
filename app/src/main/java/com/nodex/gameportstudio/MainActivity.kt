@@ -185,7 +185,7 @@ class MainActivity : Activity() {
                 val code = conn.responseCode
                 val response = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
                 conn.disconnect()
-                if (code !in 200..299) throw IllegalStateException("GitHub respondió HTTP $code: " + JSONObject(response).optString("message", "comprueba el token y sus permisos"))
+                if (code !in 200..299) throw IllegalStateException(explainWriteFailure("issues", code, response))
                 val issue = JSONObject(response)
                 val issueNumber = issue.optInt("number")
                 runOnUiThread {
@@ -222,7 +222,7 @@ class MainActivity : Activity() {
                 val code = conn.responseCode
                 val response = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
                 conn.disconnect()
-                if (code !in 200..299) throw IllegalStateException("GitHub respondió HTTP " + code + ": " + JSONObject(response).optString("message", "revisa Contents: Read and write"))
+                if (code !in 200..299) throw IllegalStateException(explainWriteFailure("contents", code, response))
                 runOnUiThread { result.text = "ROM subida. GitHub Actions está creando el port GBA…"; tokenInput.setText("") }
                 startWorkflowMonitor("GBA", token, monitorStart)
                 pollGbaBuildResult(requestId, token)
@@ -322,16 +322,50 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun validateToken(token: String) {
-        val c = (URL("https://api.github.com/repos/nodexezzz-spec/PortGB").openConnection() as HttpURLConnection).apply {
+    private fun githubGet(token: String, endpoint: String): Pair<Int, String> {
+        val c = (URL("https://api.github.com" + endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"; connectTimeout = 15000; readTimeout = 20000
             setRequestProperty("Authorization", "Bearer " + token)
             setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
         }
         val code = c.responseCode
         val body = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
         c.disconnect()
-        if (code !in 200..299) throw IllegalStateException("GitHub HTTP " + code + ": " + JSONObject(body).optString("message", "token/permisos"))
+        return Pair(code, body)
+    }
+
+    private fun validateToken(token: String) {
+        if (token.any { it.isWhitespace() } || token.length < 20) {
+            throw IllegalStateException("El token está incompleto o contiene espacios. Vuelve a copiarlo desde GitHub.")
+        }
+        val repoCheck = githubGet(token, "/repos/nodexezzz-spec/PortGB")
+        if (repoCheck.first == 401) throw IllegalStateException("GitHub rechaza el token (401): está mal copiado, caducado o revocado.")
+        if (repoCheck.first == 404) throw IllegalStateException("El token no puede ver nodexezzz-spec/PortGB. En Repository access selecciona ese repositorio.")
+        if (repoCheck.first !in 200..299) throw IllegalStateException("Error comprobando el repositorio (HTTP ${repoCheck.first}): ${JSONObject(repoCheck.second).optString("message")}")
+
+        val contentsCheck = githubGet(token, "/repos/nodexezzz-spec/PortGB/contents/README.md")
+        if (contentsCheck.first == 401 || contentsCheck.first == 403) {
+            throw IllegalStateException("Token reconocido, pero falta Contents: Read. Configura Contents → Read and write.")
+        }
+        if (contentsCheck.first !in 200..299) throw IllegalStateException("No se pudo leer README (HTTP ${contentsCheck.first}).")
+
+        val actionsCheck = githubGet(token, "/repos/nodexezzz-spec/PortGB/actions/runs?per_page=1")
+        if (actionsCheck.first == 401 || actionsCheck.first == 403) {
+            throw IllegalStateException("Token reconocido y acceso al código correcto, pero falta Actions: Read. Configura Actions → Read-only.")
+        }
+        if (actionsCheck.first !in 200..299) throw IllegalStateException("Error consultando Actions (HTTP ${actionsCheck.first}): ${JSONObject(actionsCheck.second).optString("message")}")
+    }
+
+    private fun explainWriteFailure(operation: String, code: Int, body: String): String {
+        val message = try { JSONObject(body).optString("message", "") } catch (_: Exception) { "" }
+        if (code == 401) return "Token caducado, revocado o incorrecto (HTTP 401)."
+        if (code == 403 || code == 404) return when (operation) {
+            "issues" -> "Token válido, pero falta Issues: Read and write para crear la solicitud."
+            "contents" -> "Token válido, pero falta Contents: Read and write para subir la ROM GBA."
+            else -> "Permiso denegado (HTTP $code): $message"
+        }
+        return "GitHub respondió HTTP $code: ${if (message.isBlank()) "sin detalles" else message}"
     }
 
     private fun saveToken(token: String) {
