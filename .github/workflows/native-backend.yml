@@ -1,0 +1,34 @@
+name: Native backend source checks
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'native/gbarecomp'
+      - 'native/recomp-ui'
+      - '.gitmodules'
+      - 'tools/recompile-gba.sh'
+      - 'tools/build-native-port.sh'
+      - '.github/workflows/native-backend.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  source-checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout pinned native runtime
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Validate native build entry points
+        run: |
+          test -f native/gbarecomp/cmake/GbaGame.cmake
+          test -f native/gbarecomp/platform/android/gbarecomp-app.gradle
+          test -f native/recomp-ui/recomp_ui.cmake
+          bash -n tools/recompile-gba.sh
+          bash -n tools/build-native-port.sh
+          tools/recompile-gba.sh --help
+          tools/build-native-port.sh --help
