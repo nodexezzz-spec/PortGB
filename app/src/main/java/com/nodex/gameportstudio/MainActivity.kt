@@ -244,8 +244,9 @@ class MainActivity : Activity() {
 
     private fun pollGbaBuildResult(requestId: String, token: String) {
         Thread {
-            try {
-                repeat(360) {
+            var networkErrors = 0
+            repeat(360) { attempt ->
+                try {
                     Thread.sleep(30000)
                     val url = URL("https://api.github.com/repos/nodexezzz-spec/PortGB/releases/tags/game-port-gba-" + requestId)
                     val conn = (url.openConnection() as HttpURLConnection).apply {
@@ -257,6 +258,7 @@ class MainActivity : Activity() {
                     val code = conn.responseCode
                     val body = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
                     conn.disconnect()
+                    networkErrors = 0
                     if (code == 200) {
                         val assets = JSONObject(body).optJSONArray("assets") ?: org.json.JSONArray()
                         var ready = false
@@ -277,11 +279,24 @@ class MainActivity : Activity() {
                     } else if (code != 404) {
                         throw IllegalStateException("GitHub API HTTP " + code + ": " + JSONObject(body).optString("message"))
                     }
-                    runOnUiThread { result.text = "GitHub está recompilando el juego GBA… Solicitud: " + requestId }
+                    runOnUiThread { result.text = "GitHub está compilando el juego GBA… Solicitud: " + requestId }
+                } catch (e: java.io.IOException) {
+                    networkErrors++
+                    val wait = (networkErrors * 30).coerceAtMost(180)
+                    runOnUiThread {
+                        result.text = "Conexión con GitHub interrumpida (DNS/red). Reintentando automáticamente en el siguiente ciclo. Intentos: $networkErrors. Comprueba tu conexión si continúa."
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        result.text = "Error consultando la publicación GBA: " + (e.message ?: "error")
+                        tokenInput.isEnabled = true
+                    }
+                    return@Thread
                 }
-                runOnUiThread { result.text = "La compilación GBA sigue en curso. Consulta GitHub Actions más tarde."; tokenInput.isEnabled = true }
-            } catch (e: Exception) {
-                runOnUiThread { result.text = "Error al obtener el APK GBA: " + (e.message ?: "error"); tokenInput.isEnabled = true }
+            }
+            runOnUiThread {
+                result.text = "No se pudo confirmar la publicación tras varios intentos. La compilación puede seguir en GitHub Actions; vuelve a consultar cuando haya conexión."
+                tokenInput.isEnabled = true
             }
         }.start()
     }
