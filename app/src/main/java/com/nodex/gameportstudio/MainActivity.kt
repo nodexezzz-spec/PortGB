@@ -15,6 +15,14 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.ProgressBar
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import android.text.InputType
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -28,6 +36,8 @@ class MainActivity : Activity() {
     private lateinit var result: TextView
     private lateinit var selected: TextView
     private lateinit var tokenInput: EditText
+    private lateinit var buildProgress: ProgressBar
+    private lateinit var progressLabel: TextView
     private var selectedUri: Uri? = null
     private var selectedName = "game.gb"
     private var selectedPlatform = "GB/GBC"
@@ -48,9 +58,9 @@ class MainActivity : Activity() {
         page.addView(selected)
         page.addView(space(14))
         page.addView(label("2. Token de GitHub", 17f, Color.WHITE, true))
-        page.addView(label("Token fine-grained para nodexezzz-spec/PortGB con permisos Contents: Read and write e Issues: Read and write. Se usa para subir temporalmente tu ROM privada y descargar el APK; no se guarda.", 13f, Color.LTGRAY, false))
+        page.addView(label("Pega el token una sola vez. Se valida y se guarda cifrado en Android para las próximas compilaciones. Permisos: Contents Read/Write, Issues Read/Write y Actions Read.", 13f, Color.LTGRAY, false))
         tokenInput = EditText(this).apply {
-            hint = "ghp_… / github_pat_…"
+            hint = if (loadToken() != null) "Token guardado • déjalo vacío" else "ghp_… / github_pat_…"
             setTextColor(Color.WHITE); setHintTextColor(Color.GRAY)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setSingleLine(true)
@@ -64,6 +74,11 @@ class MainActivity : Activity() {
         page.addView(space(12))
         result = label("Selecciona una ROM y envía la solicitud. GitHub compilará un APK nativo específico para ese juego.", 14f, Color.WHITE, false).apply { setPadding(16, 16, 16, 16); setBackgroundColor(Color.rgb(27, 21, 39)) }
         page.addView(result, matchWrap())
+        page.addView(space(12))
+        progressLabel = label("Compilación: esperando una ROM", 13f, Color.rgb(190, 180, 210), false)
+        page.addView(progressLabel, matchWrap())
+        buildProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; progress = 0 }
+        page.addView(buildProgress, matchWrap())
         page.addView(space(18))
         page.addView(label("Cómo funciona", 17f, Color.WHITE, true))
         page.addView(label("La app detecta GB/GBC/GBA. GitHub Actions genera el port nativo y descarga el APK en el teléfono. En GBA, la ROM se sube temporalmente al repositorio privado y se elimina al terminar. No es un emulador; la compatibilidad depende del juego.", 14f, Color.LTGRAY, false))
@@ -122,12 +137,27 @@ class MainActivity : Activity() {
     }
     private fun submitPortBuild() {
         val rom = romBytes ?: run { result.text = "Primero selecciona una ROM GB/GBC válida."; return }
-        val token = tokenInput.text.toString().trim()
-        if (token.isBlank()) { result.text = "Introduce un token con Contents: Read and write e Issues: Read and write para nodexezzz-spec/PortGB."; return }
-        if (selectedPlatform == "GBA") {
-            submitGbaBuild(rom, token)
-            return
-        }
+        val entered = tokenInput.text.toString().trim()
+        val token = entered.ifBlank { loadToken().orEmpty() }
+        if (token.isBlank()) { result.text = "Introduce tu token de GitHub la primera vez."; return }
+        tokenInput.isEnabled = false
+        result.text = "Validando token de GitHub…"
+        Thread {
+            try {
+                validateToken(token)
+                if (entered.isNotBlank()) saveToken(token)
+                runOnUiThread {
+                    tokenInput.setText("")
+                    tokenInput.hint = "Token guardado • déjalo vacío"
+                    if (selectedPlatform == "GBA") submitGbaBuild(rom, token) else startGbBuild(rom, token)
+                }
+            } catch (e: Exception) {
+                runOnUiThread { result.text = "Token no válido o permisos insuficientes: " + e.message; tokenInput.isEnabled = true }
+            }
+        }.start()
+    }
+
+    private fun startGbBuild(rom: ByteArray, token: String) {
         result.text = "Comprimiendo ROM y enviando solicitud a GitHub…"
         tokenInput.isEnabled = false
         Thread {
