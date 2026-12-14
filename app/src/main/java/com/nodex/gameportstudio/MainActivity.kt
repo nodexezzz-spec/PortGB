@@ -30,6 +30,7 @@ class MainActivity : Activity() {
     private lateinit var tokenInput: EditText
     private var selectedUri: Uri? = null
     private var selectedName = "game.gb"
+    private var selectedPlatform = "GB/GBC"
     private var romBytes: ByteArray? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,9 +40,9 @@ class MainActivity : Activity() {
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 28, 24, 24); setBackgroundColor(Color.rgb(10, 8, 18)) }
         val scroll = ScrollView(this).apply { addView(page) }
         page.addView(label("GAMEPORT STUDIO", 27f, Color.WHITE, true))
-        page.addView(label("Creador de ports nativos • Game Boy", 14f, Color.rgb(184, 160, 220), false))
+        page.addView(label("Creador de ports nativos • GB / GBC / GBA", 14f, Color.rgb(184, 160, 220), false))
         page.addView(space(18))
-        page.addView(label("1. Selecciona una ROM GB o GBC", 17f, Color.WHITE, true))
+        page.addView(label("1. Selecciona una ROM GB, GBC o GBA", 17f, Color.WHITE, true))
         page.addView(Button(this).apply { text = "SELECCIONAR ROM"; setOnClickListener { openRomPicker() } }, matchWrap())
         selected = label("Ningún archivo seleccionado", 14f, Color.LTGRAY, false)
         page.addView(selected)
@@ -88,7 +89,8 @@ class MainActivity : Activity() {
             try {
                 romBytes = selectedUri?.let { contentResolver.openInputStream(it)?.use { stream -> stream.readBytes() } }
                 val bytes = romBytes ?: error("No se pudo leer el archivo")
-                val info = validateGb(bytes)
+                val info = validateRom(bytes)
+                selectedPlatform = if (info.startsWith("GBA")) "GBA" else "GB/GBC"
                 selected.text = "$selectedName • ${bytes.size} bytes • $info"
                 result.text = "ROM válida. Introduce tu token de GitHub y pulsa CREAR APK DEL JUEGO."
             } catch (e: Exception) {
@@ -99,16 +101,25 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun validateGb(data: ByteArray): String {
+    private fun validateRom(data: ByteArray): String {
+        if (data.size >= 0xC0) {
+            val code = data.copyOfRange(0xAC, 0xB0)
+            val validCode = code.all { (it.toInt() and 0xFF) in 48..57 || (it.toInt() and 0xFF) in 65..90 } && code.any { (it.toInt() and 0xFF) in 65..90 }
+            var sum = 0
+            for (i in 0xA0 until 0xBD) sum = (sum + (data[i].toInt() and 0xFF)) and 0xFF
+            if (validCode && (data[0xBD].toInt() and 0xFF) == ((-sum - 0x19) and 0xFF)) {
+                val title = String(data, 0xA0, 12, Charsets.US_ASCII).trim()
+                return "GBA • " + title + " • código " + String(code, Charsets.US_ASCII)
+            }
+        }
         require(data.size >= 0x150) { "archivo demasiado pequeño" }
-        require(data[0x104] == 0xCE.toByte() && data[0x105] == 0xED.toByte() && data[0x106] == 0x66.toByte()) { "no parece una ROM GB/GBC sin comprimir" }
+        require(data[0x104] == 0xCE.toByte() && data[0x105] == 0xED.toByte() && data[0x106] == 0x66.toByte()) { "no parece una ROM GB/GBC/GBA válida" }
         var checksum = 0
         for (i in 0x134 until 0x14D) checksum = (checksum - (data[i].toInt() and 0xFF) - 1) and 0xFF
         require(checksum == (data[0x14D].toInt() and 0xFF)) { "checksum de cabecera incorrecto" }
         val cgb = data[0x143].toInt() and 0xFF
         return if (cgb == 0x80 || cgb == 0xC0) "Game Boy Color" else "Game Boy"
     }
-
     private fun submitPortBuild() {
         val rom = romBytes ?: run { result.text = "Primero selecciona una ROM GB/GBC válida."; return }
         val token = tokenInput.text.toString().trim()
