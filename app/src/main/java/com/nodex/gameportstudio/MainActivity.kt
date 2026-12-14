@@ -572,12 +572,14 @@ class MainActivity : Activity() {
                         }
                     }
                     val percent = if (total > 0) (completed * 95 / total).coerceIn(4, 95) else 5
-                    if (failed || run.optString("conclusion") == "failure") {
-                        finishBuildState("Error de compilación • " + active)
-                        setProgress(percent, "Error de compilación • " + active)
+                    val conclusion = run.optString("conclusion")
+                    if (failed || (run.optString("status") == "completed" && conclusion != "success")) {
+                        val detail = if (failed) active else conclusion.ifBlank { "sin resultado" }
+                        finishBuildState("Error de compilación • " + detail)
+                        setProgress(percent, "Error de compilación • " + detail)
                         return@Thread
                     }
-                    if (run.optString("status") == "completed") {
+                    if (run.optString("status") == "completed" && conclusion == "success") {
                         setProgress(97, "Compilación terminada • esperando publicación del APK")
                         return@Thread
                     }
