@@ -78,12 +78,13 @@ jobs:
           test -s ports/usergame/android/app/build.gradle
 
       - name: Read the per-ROM Android package ID
+        id: package
         shell: bash
         run: |
           set -euo pipefail
           APP_ID="$(sed -nE 's/.*applicationId[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' ports/usergame/android/app/build.gradle | head -n 1)"
           test -n "$APP_ID"
-          echo "APP_ID=$APP_ID" >> "$GITHUB_ENV"
+          echo "app_id=$APP_ID" >> "$GITHUB_OUTPUT"
           echo "Generated package: $APP_ID"
 
       - name: Set up Java
@@ -140,7 +141,7 @@ jobs:
       - name: Boot the APK in an Android emulator and capture startup diagnostics
         uses: reactivecircus/android-emulator-runner@v2
         env:
-          APP_ID: ${{ env.APP_ID }}
+          APP_ID: ${{ steps.package.outputs.app_id }}
         with:
           api-level: 35
           arch: x86_64
@@ -154,14 +155,14 @@ jobs:
             adb install -r "$APK"
             INSTALL_CODE=$?
             adb logcat -c
-            adb shell am force-stop $APP_ID
-            adb shell monkey -p $APP_ID 1
+            adb shell am force-stop "$APP_ID"
+            adb shell monkey -p "$APP_ID" 1
             LAUNCH_CODE=$?
             sleep 45
-            adb shell run-as $APP_ID cat files/android-runtime.log > "$RUNNER_TEMP/diagnostics/android-runtime.log" 2>&1
+            adb shell run-as "$APP_ID" cat files/android-runtime.log > "$RUNNER_TEMP/diagnostics/android-runtime.log" 2>&1
             adb logcat -d -v threadtime > "$RUNNER_TEMP/diagnostics/logcat.txt"
             adb shell dumpsys activity activities > "$RUNNER_TEMP/diagnostics/activities.txt"
-            adb shell pidof $APP_ID > "$RUNNER_TEMP/diagnostics/pid.txt"
+            adb shell pidof "$APP_ID" > "$RUNNER_TEMP/diagnostics/pid.txt"
             echo "install=$INSTALL_CODE launch=$LAUNCH_CODE"
             echo "--- runtime log ---"
             tail -n 120 "$RUNNER_TEMP/diagnostics/android-runtime.log"
