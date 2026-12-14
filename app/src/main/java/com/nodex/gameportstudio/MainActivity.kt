@@ -39,6 +39,7 @@ class MainActivity : Activity() {
     private lateinit var tokenInput: EditText
     private lateinit var buildProgress: ProgressBar
     private lateinit var progressLabel: TextView
+    private lateinit var downloadButton: Button
     private var selectedUri: Uri? = null
     private var selectedName = "game.gb"
     private var selectedPlatform = "GB/GBC"
@@ -75,6 +76,15 @@ class MainActivity : Activity() {
         page.addView(space(12))
         result = label("Selecciona una ROM y envía la solicitud. GitHub compilará un APK nativo específico para ese juego.", 14f, Color.WHITE, false).apply { setPadding(16, 16, 16, 16); setBackgroundColor(Color.rgb(27, 21, 39)) }
         page.addView(result, matchWrap())
+        downloadButton = Button(this).apply {
+            text = "ABRIR ENLACE DIRECTO DEL APK"
+            visibility = View.GONE
+            setOnClickListener {
+                val link = tag as? String
+                if (!link.isNullOrBlank()) startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
+            }
+        }
+        page.addView(downloadButton, matchWrap())
         page.addView(space(12))
         progressLabel = label("Compilación: esperando una ROM", 13f, Color.rgb(190, 180, 210), false)
         page.addView(progressLabel, matchWrap())
@@ -254,12 +264,12 @@ class MainActivity : Activity() {
                             if (assets.getJSONObject(i).optString("name") == "Game-Port-GBA-debug.apk") ready = true
                         }
                         if (ready) {
-                            runOnUiThread { result.text = "APK GBA compilado. Descargando directamente al teléfono…" }
-                            downloadReleaseApk("game-port-gba-" + requestId, "Game-Port-GBA-debug.apk", "GamePort-GBA-" + requestId + ".apk", token)
+                            val directLink = "https://github.com/nodexezzz-spec/PortGB/releases/download/game-port-gba-" + requestId + "/Game-Port-GBA-debug.apk"
                             runOnUiThread {
-                                setProgress(100, "APK GBA descargado")
-                                result.text = "¡APK GBA descargado! Guardado en Descargas/GamePortStudio."
+                                setProgress(100, "APK GBA listo")
+                                result.text = "¡APK GBA compilado! Pulsa el botón para abrir el enlace directo y descargarlo desde GitHub."
                                 result.setTextColor(Color.rgb(150, 255, 170))
+                                offerDownloadLink(directLink)
                                 tokenInput.isEnabled = true
                             }
                             return@Thread
@@ -301,12 +311,12 @@ class MainActivity : Activity() {
                         }
                     }
                     if (ready) {
-                        runOnUiThread { result.text = "¡Compilación terminada! Descargando el APK directamente al teléfono…" }
-                        val savedUri = downloadReleaseApk("game-port-" + issueNumber, "Game-Port-GB-debug.apk", "GamePort-" + issueNumber + ".apk", token)
+                        val directLink = "https://github.com/nodexezzz-spec/PortGB/releases/download/game-port-" + issueNumber + "/Game-Port-GB-debug.apk"
                         runOnUiThread {
-                            setProgress(100, "APK descargado correctamente")
-                            result.text = "¡APK descargado correctamente!\\n\\nGuardado en Descargas/GamePortStudio/GamePort-$issueNumber.apk"
+                            setProgress(100, "APK listo para descargar")
+                            result.text = "¡Compilación terminada! Pulsa el botón para abrir el enlace directo del APK en GitHub."
                             result.setTextColor(Color.rgb(150, 255, 170))
+                            offerDownloadLink(directLink)
                         }
                         return@Thread
                     }
@@ -327,6 +337,12 @@ class MainActivity : Activity() {
                 }
             }
         }.start()
+    }
+
+    private fun offerDownloadLink(url: String) {
+        downloadButton.tag = url
+        downloadButton.visibility = View.VISIBLE
+        downloadButton.text = "DESCARGAR APK DIRECTAMENTE"
     }
 
     private fun githubGet(token: String, endpoint: String): Pair<Int, String> {
