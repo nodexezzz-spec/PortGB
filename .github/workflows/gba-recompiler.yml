@@ -1,0 +1,48 @@
+name: GBA native recompiler
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'native/gbarecomp'
+      - '.gitmodules'
+      - '.github/workflows/gba-recompiler.yml'
+      - 'tools/recompile-gba.sh'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-recompiler:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout pinned engine and nested dependencies
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install native build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ python3
+      - name: Configure GBARecomp
+        run: cmake -S native/gbarecomp -B native/gbarecomp/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - name: Build ARM/Thumb static recompiler
+        run: cmake --build native/gbarecomp/build --target gba_recompile --parallel 2
+      - name: Locate and smoke-test compiler CLI
+        shell: bash
+        run: |
+          CORE="$(find native/gbarecomp/build -type f -name gba_recompile -perm -u+x | head -n 1)"
+          test -n "$CORE"
+          "$CORE" --help
+          echo "GBARECOMP_CORE=$PWD/$CORE" >> "$GITHUB_ENV"
+      - name: Validate GamePort entry point
+        run: |
+          bash -n tools/recompile-gba.sh
+          tools/recompile-gba.sh --help
+          bash -n tools/build-native-port.sh
+          tools/build-native-port.sh --help
+      - name: Upload native compiler
+        uses: actions/upload-artifact@v4
+        with:
+          name: GamePort-GBA-Recompiler-Linux
+          path: ${{ env.GBARECOMP_CORE }}
+          if-no-files-found: error
+          retention-days: 14
