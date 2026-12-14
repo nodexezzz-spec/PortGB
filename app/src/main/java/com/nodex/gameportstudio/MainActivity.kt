@@ -440,7 +440,7 @@ class MainActivity : Activity() {
 
         val contentsCheck = githubGet(token, "/repos/nodexezzz-spec/PortGB/contents/README.md")
         if (contentsCheck.first == 401 || contentsCheck.first == 403) {
-            throw IllegalStateException("Token reconocido, pero falta Contents: Read. Configura Contents → Read and write.")
+            throw IllegalStateException("El token no puede leer los archivos del repositorio. En Fine-grained permissions configura Contents → Read and write.")
         }
         if (contentsCheck.first !in 200..299) throw IllegalStateException("No se pudo leer README (HTTP ${contentsCheck.first}).")
 
