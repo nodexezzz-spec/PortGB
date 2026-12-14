@@ -1,0 +1,183 @@
+name: Mario Kart Android runtime smoke test
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - '.github/workflows/android-runtime-smoke.yml'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  build-and-launch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout engine and UI
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Require a private repository
+        env:
+          REPOSITORY_PRIVATE: \${{ github.event.repository.private }}
+        run: |
+          test "$REPOSITORY_PRIVATE" = "true" || {
+            echo "::error::Refusing to retrieve a ROM-bearing APK from a public repository."
+            exit 1
+          }
+
+      - name: Download the previous Mario Kart build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: Native-GBA-Port-gba-1797274708679
+          path: \${{ runner.temp }}/previous-build
+          run-id: 49366743954
+          github-token: \${{ secrets.GITHUB_TOKEN }}
+
+      - name: Recover and verify the exact Mario Kart ROM from its private APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$(find "$RUNNER_TEMP/previous-build" -type f -name '*.apk' -print -quit)"
+          test -n "$APK"
+          mkdir -p "$RUNNER_TEMP/diagnostics"
+          unzip -p "$APK" assets/payload/roms/usergame.gba > "$RUNNER_TEMP/mario-kart.gba"
+          test "$(stat -c%s "$RUNNER_TEMP/mario-kart.gba")" = "4194304"
+          echo "e1dc3a1aa9a6a0fdf1726bb2728279a728101013  $RUNNER_TEMP/mario-kart.gba" | sha1sum -c -
+          echo "APK source: $APK"
+          echo "Recovered ROM matches the exact previous Mario Kart build."
+
+      - name: Install native build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ python3 unzip
+
+      - name: Build the host GBA compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S native/gbarecomp -B native/gbarecomp/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build native/gbarecomp/build --target gba_recompile --parallel 2
+          CORE="$(find native/gbarecomp/build -type f -name gba_recompile -perm -u+x | head -n 1)"
+          test -n "$CORE"
+          "$CORE" --help
+          echo "GBARECOMP_CORE=$PWD/$CORE" >> "$GITHUB_ENV"
+
+      - name: Regenerate the per-game Android project
+        run: |
+          set -euo pipefail
+          python3 tools/prepare-gba-android-port.py --rom "$RUNNER_TEMP/mario-kart.gba" --output ports/usergame
+          test -s ports/usergame/roms/usergame.gba
+          test -s ports/usergame/variants/usergame/game.toml
+          test -s ports/usergame/android/game_android.toml
+          test -s ports/usergame/android/app/build.gradle
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK and NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="\${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          test -n "$SDKMANAGER"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses
+          set -o pipefail
+          CMAKE_VERSION="$("$SDKMANAGER" --list 2>/dev/null | sed -nE 's/^[[:space:]]*cmake;([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' | sort -Vu | tail -n 1)"
+          test -n "$CMAKE_VERSION"
+          echo "GBA_CMAKE_VERSION=$CMAKE_VERSION" >> "$GITHUB_ENV"
+          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.1.12297006" "cmake;$CMAKE_VERSION"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+          validate-wrappers: false
+
+      - name: Build an x86_64 diagnostic APK for the Android emulator
+        run: |
+          set -euo pipefail
+          gradle --no-daemon -p ports/usergame/android :app:assembleDebug \
+            -PgbaRom="$RUNNER_TEMP/mario-kart.gba" \
+            -PgbaRecompiler="$GBARECOMP_CORE" \
+            -PgbaPython="$(command -v python3)" \
+            -PgbaCmakeVersion="$GBA_CMAKE_VERSION" \
+            -PgbaAbis=x86_64 -PgbaNativeJobs=2 \
+            -PprivateRom="$RUNNER_TEMP/mario-kart.gba"
+          APK="$(find ports/usergame/android/app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$APK" && test -s "$APK"
+          unzip -t "$APK"
+          unzip -Z1 "$APK" | grep -Fx 'lib/x86_64/libmain.so'
+          unzip -Z1 "$APK" | grep -Fx 'lib/x86_64/libSDL2.so'
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c 4 "$APK"
+          cp "$APK" "$RUNNER_TEMP/diagnostics/Mario-Kart-x86_64-debug.apk"
+          unzip -p "$APK" assets/payload/roms/usergame.gba | sha1sum
+
+      - name: Boot the APK in an Android emulator and capture startup diagnostics
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: |
+            set +e
+            mkdir -p "$RUNNER_TEMP/diagnostics"
+            APK="$RUNNER_TEMP/diagnostics/Mario-Kart-x86_64-debug.apk"
+            adb wait-for-device
+            adb install -r "$APK"
+            INSTALL_CODE=$?
+            adb logcat -c
+            adb shell am force-stop com.nodex.gameport.usergame
+            adb shell monkey -p com.nodex.gameport.usergame 1
+            LAUNCH_CODE=$?
+            sleep 45
+            adb shell run-as com.nodex.gameport.usergame cat files/android-runtime.log > "$RUNNER_TEMP/diagnostics/android-runtime.log" 2>&1
+            adb logcat -d -v threadtime > "$RUNNER_TEMP/diagnostics/logcat.txt"
+            adb shell dumpsys activity activities > "$RUNNER_TEMP/diagnostics/activities.txt"
+            adb shell pidof com.nodex.gameport.usergame > "$RUNNER_TEMP/diagnostics/pid.txt"
+            echo "install=$INSTALL_CODE launch=$LAUNCH_CODE"
+            echo "--- runtime log ---"
+            tail -n 120 "$RUNNER_TEMP/diagnostics/android-runtime.log"
+            echo "--- fatal logcat scan ---"
+            grep -Ein 'FATAL EXCEPTION|Fatal signal|SIGSEGV|SIGABRT|Abort message|UnsatisfiedLinkError' "$RUNNER_TEMP/diagnostics/logcat.txt" || true
+            if [ "$INSTALL_CODE" -ne 0 ] || [ "$LAUNCH_CODE" -ne 0 ]; then exit 1; fi
+            if [ ! -s "$RUNNER_TEMP/diagnostics/pid.txt" ]; then
+              echo "::error::The game process exited during the 45-second startup window."
+              exit 1
+            fi
+            if ! grep -q 'mobile: storage=' "$RUNNER_TEMP/diagnostics/android-runtime.log"; then
+              echo "::error::The native runtime did not reach mobile_prepare_process()."
+              exit 1
+            fi
+            if grep -Eiq 'FATAL EXCEPTION|Fatal signal|SIGSEGV|SIGABRT|Abort message|UnsatisfiedLinkError' "$RUNNER_TEMP/diagnostics/logcat.txt"; then
+              echo "::error::Android reported a fatal Java/JNI/native startup error."
+              exit 1
+            fi
+            if ! grep -q 'GbaGameActivity' "$RUNNER_TEMP/diagnostics/activities.txt"; then
+              echo "::error::GbaGameActivity is not present in the activity stack after launch."
+              exit 1
+            fi
+
+      - name: Upload emulator logs and diagnostic APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mario-Kart-Android-runtime-diagnostics
+          path: \${{ runner.temp }}/diagnostics/
+          if-no-files-found: warn
+          retention-days: 14
