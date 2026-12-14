@@ -1,0 +1,40 @@
+import java.security.MessageDigest
+
+plugins {
+    id "com.android.application"
+}
+
+def gameRoot = rootDir.parentFile
+def romFile = new File(gameRoot, "roms/rkanoid-modern.gba")
+if (!romFile.isFile()) {
+    throw new GradleException("Missing prepared @rkanoid ROM. Run ports/rkanoid/tools/prepare.py first.")
+}
+def romSha1 = MessageDigest.getInstance("SHA-1").digest(romFile.bytes).encodeHex().toString()
+def engineRoot = new File(gameRoot, "../../native/gbarecomp")
+def recompUiRoot = new File(gameRoot, "../../native/recomp-ui")
+
+ext.gbaGame = [
+    namespace      : "com.nodex.gameport.rkanoid",
+    applicationId  : "com.nodex.gameport.rkanoid",
+    versionCode    : 1,
+    versionName    : "1.0.0",
+    title          : "@rkanoid Modern",
+    romLabel       : "@rkanoid Modern GBA ROM",
+    romSha1        : [romSha1],
+    romSize        : romFile.length(),
+    romFile        : romFile.name,
+    biosRequired   : false,
+    orientation    : "landscape",
+    payloadVersion : "1",
+    setupNote      : "Importa la ROM @rkanoid Modern exacta para iniciar el port nativo.",
+    variant        : "rkanoid",
+    gameToml       : new File(rootDir, "game_android.toml"),
+    gameRoot       : gameRoot,
+    engineRoot     : engineRoot,
+    recompUiRoot   : recompUiRoot,
+    releaseAbis    : ["arm64-v8a"],
+    debugAbis      : ["arm64-v8a", "x86_64"],
+    nativeJobs     : 2,
+]
+
+apply from: new File(engineRoot, "platform/android/gbarecomp-app.gradle")
