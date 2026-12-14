@@ -101,7 +101,8 @@ jobs:
             -PgbaRecompiler="$GBARECOMP_CORE" \
             -PgbaPython="$(command -v python3)" \
             -PgbaCmakeVersion="$GBA_CMAKE_VERSION" \
-            -PgbaAbis=arm64-v8a -PgbaNativeJobs=2
+            -PgbaAbis=arm64-v8a -PgbaNativeJobs=2 \\
+            -PprivateRom="$PWD/ports/usergame/roms/usergame.gba"
 
       - name: Verify APK
         if: steps.input.outputs.skip != 'true'
@@ -131,7 +132,7 @@ jobs:
           name: Native GBA port ${{ steps.input.outputs.request }}
           body: |
             Native ARM64 Android build produced with GBARecomp.
-            The APK does not contain the ROM. Import the same ROM in the installed app.
+            The APK is a private build containing the ROM supplied by its owner. Do not redistribute it.
           files: ${{ runner.temp }}/verified/Game-Port-GBA-debug.apk
           fail_on_unmatched_files: true
 
