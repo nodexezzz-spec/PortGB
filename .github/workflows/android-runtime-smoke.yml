@@ -52,10 +52,14 @@ jobs:
           echo "APK source: $APK"
           echo "Recovered ROM matches the exact previous Mario Kart build."
 
-      - name: Install native build tools
+      - name: Verify native build tools on the hosted runner
         run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake ninja-build g++ python3 unzip
+          set -euo pipefail
+          cmake --version
+          ninja --version
+          g++ --version
+          python3 --version
+          unzip -v | head -n 2
 
       - name: Build the host GBA compiler
         shell: bash
