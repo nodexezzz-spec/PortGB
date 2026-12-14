@@ -23,9 +23,10 @@ jobs:
 
       - name: Require a private repository
         env:
-          REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          test "$REPOSITORY_PRIVATE" = "true" || {
+          PRIVATE="$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)"
+          test "$PRIVATE" = "true" || {
             echo "::error::Refusing to retrieve a ROM-bearing APK from a public repository."
             exit 1
           }
