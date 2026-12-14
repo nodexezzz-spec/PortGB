@@ -25,9 +25,10 @@ jobs:
 
       - name: Require a private repository
         env:
-          REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "$REPOSITORY_PRIVATE" != "true" ]; then
+          PRIVATE="$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)"
+          if [ "$PRIVATE" != "true" ]; then
             echo "::error::GBA ROM uploads are refused unless this repository is private."
             exit 1
           fi
