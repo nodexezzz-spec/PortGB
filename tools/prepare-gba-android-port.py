@@ -32,7 +32,7 @@ set(GBARECOMP_ROOT "${{CMAKE_CURRENT_SOURCE_DIR}}/../../native/gbarecomp" CACHE 
 set(RECOMP_UI_ROOT "${{CMAKE_CURRENT_SOURCE_DIR}}/../../native/recomp-ui" CACHE PATH "Pinned shared launcher UI")
 set(GBARECOMP_RUNTIME_UI_ROOT "${{RECOMP_UI_ROOT}}" CACHE PATH "Shared runtime UI")
 
-include("\${GBARECOMP_ROOT}/cmake/GbaGame.cmake")
+include("${{GBARECOMP_ROOT}}/cmake/GbaGame.cmake")
 
 gbarecomp_add_game(main
     CONFIG variants/usergame/game.toml
