@@ -4,6 +4,10 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
+import android.content.ContentValues
+import android.os.Environment
+import android.provider.MediaStore
+import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.widget.Button
@@ -19,7 +23,6 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.zip.GZIPOutputStream
 import android.util.Base64
-import android.text.util.Linkify
 
 class MainActivity : Activity() {
     private lateinit var result: TextView
@@ -155,36 +158,113 @@ class MainActivity : Activity() {
             try {
                 repeat(180) {
                     Thread.sleep(10000)
-                    val conn = (URL("https://api.github.com/repos/nodexezzz-spec/PortGB/issues/$issueNumber/comments").openConnection() as HttpURLConnection).apply {
+                    val commentsUrl = URL("https://api.github.com/repos/nodexezzz-spec/PortGB/issues/$issueNumber/comments")
+                    val commentsConn = (commentsUrl.openConnection() as HttpURLConnection).apply {
                         requestMethod = "GET"; connectTimeout = 15000; readTimeout = 20000
                         setRequestProperty("Accept", "application/vnd.github+json")
                         setRequestProperty("Authorization", "Bearer $token")
                         setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
                     }
-                    val code = conn.responseCode
-                    val response = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
-                    conn.disconnect()
-                    if (code !in 200..299) throw IllegalStateException("No se pudo consultar el estado (HTTP $code).")
-                    val comments = org.json.JSONArray(response)
+                    val commentsCode = commentsConn.responseCode
+                    val commentsBody = (if (commentsCode in 200..299) commentsConn.inputStream else commentsConn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+                    commentsConn.disconnect()
+                    if (commentsCode !in 200..299) throw IllegalStateException("No se pudo consultar el estado (HTTP $commentsCode).")
+                    val comments = org.json.JSONArray(commentsBody)
+                    var ready = false
                     for (i in 0 until comments.length()) {
-                        val body = comments.getJSONObject(i).optString("body")
-                        if (body.contains("GAMEPORT_BUILD_READY")) {
-                            val releaseUrl = Regex("https://github\\.com/[^\\s]+/releases/tag/[^\\s]+").find(body)?.value ?: "https://github.com/nodexezzz-spec/PortGB/releases"
-                            runOnUiThread {
-                                result.text = "¡APK terminado! Pulsa el enlace para abrir la descarga:\\n$releaseUrl"
-                                Linkify.addLinks(result, Linkify.WEB_URLS)
-                                result.movementMethod = android.text.method.LinkMovementMethod.getInstance()
-                            }
-                            return@Thread
+                        if (comments.getJSONObject(i).optString("body").contains("GAMEPORT_BUILD_READY")) {
+                            ready = true
+                            break
                         }
+                    }
+                    if (ready) {
+                        runOnUiThread { result.text = "¡Compilación terminada! Descargando el APK directamente al teléfono…" }
+                        val savedUri = downloadReleaseApk(issueNumber, token)
+                        runOnUiThread {
+                            result.text = "¡APK descargado correctamente!\\n\\nGuardado en Descargas/GamePortStudio/GamePort-$issueNumber.apk"
+                            result.setTextColor(Color.rgb(150, 255, 170))
+                        }
+                        return@Thread
                     }
                     runOnUiThread { result.text = "GitHub sigue compilando el APK…\\nSolicitud #$issueNumber\\nComprobando cada 10 segundos." }
                 }
-                runOnUiThread { result.text = "La compilación sigue en curso. Puedes consultar el estado en VER COMPILACIONES DE PORTGB." }
+                runOnUiThread { result.text = "La compilación sigue en curso. Abre la app más tarde para volver a consultar el resultado." }
             } catch (e: Exception) {
-                runOnUiThread { result.text = "No se pudo consultar el resultado: ${e.message ?: "error de conexión"}." }
+                runOnUiThread {
+                    result.text = "No se pudo descargar el APK: ${e.message ?: "error de conexión"}. Comprueba que el token tenga Contents: Read además de Issues: Read and write."
+                    result.setTextColor(Color.WHITE)
+                }
             }
         }.start()
+    }
+
+    private fun downloadReleaseApk(issueNumber: Int, token: String): Uri? {
+        val releaseUrl = URL("https://api.github.com/repos/nodexezzz-spec/PortGB/releases/tags/game-port-$issueNumber")
+        val releaseConn = (releaseUrl.openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"; connectTimeout = 20000; readTimeout = 30000
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("Authorization", "Bearer $token")
+            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+        }
+        val releaseCode = releaseConn.responseCode
+        val releaseBody = (if (releaseCode in 200..299) releaseConn.inputStream else releaseConn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+        releaseConn.disconnect()
+        if (releaseCode !in 200..299) throw IllegalStateException("No se pudo obtener el APK de GitHub (HTTP $releaseCode): ${JSONObject(releaseBody).optString("message")}")
+        val assets = JSONObject(releaseBody).optJSONArray("assets") ?: throw IllegalStateException("La publicación no contiene archivos APK.")
+        var assetId = -1L
+        for (i in 0 until assets.length()) {
+            val asset = assets.getJSONObject(i)
+            if (asset.optString("name") == "Game-Port-GB-debug.apk") {
+                assetId = asset.optLong("id", -1L)
+                break
+            }
+        }
+        if (assetId <= 0L) throw IllegalStateException("GitHub todavía no ha publicado el archivo APK.")
+        val assetConn = (URL("https://api.github.com/repos/nodexezzz-spec/PortGB/releases/assets/$assetId").openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"; connectTimeout = 30000; readTimeout = 120000
+            instanceFollowRedirects = true
+            setRequestProperty("Accept", "application/octet-stream")
+            setRequestProperty("Authorization", "Bearer $token")
+            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+        }
+        val assetCode = assetConn.responseCode
+        if (assetCode !in 200..299) {
+            val error = assetConn.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
+            assetConn.disconnect()
+            throw IllegalStateException("Error descargando el APK (HTTP $assetCode): $error")
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, "GamePort-$issueNumber.apk")
+                    put(MediaStore.MediaColumns.MIME_TYPE, "application/vnd.android.package-archive")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/GamePortStudio")
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: throw IllegalStateException("Android no permitió crear el archivo en Descargas.")
+                try {
+                    contentResolver.openOutputStream(uri)?.use { output ->
+                        assetConn.inputStream.use { input -> input.copyTo(output) }
+                    } ?: throw IllegalStateException("No se pudo guardar el archivo APK.")
+                    val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                    contentResolver.update(uri, done, null, null)
+                    return uri
+                } catch (e: Exception) {
+                    contentResolver.delete(uri, null, null)
+                    throw e
+                }
+            } else {
+                val dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                    ?: throw IllegalStateException("No hay carpeta de descargas disponible.")
+                if (!dir.exists()) dir.mkdirs()
+                val file = java.io.File(dir, "GamePort-$issueNumber.apk")
+                assetConn.inputStream.use { input -> file.outputStream().use { output -> input.copyTo(output) } }
+                return Uri.fromFile(file)
+            }
+        } finally {
+            assetConn.disconnect()
+        }
     }
 
     private fun label(value: String, size: Float, color: Int, bold: Boolean) = TextView(this).apply { text = value; textSize = size; setTextColor(color); if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD); setPadding(0, 7, 0, 7) }
