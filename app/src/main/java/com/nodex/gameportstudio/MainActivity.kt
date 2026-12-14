@@ -19,6 +19,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.zip.GZIPOutputStream
 import android.util.Base64
+import android.text.util.Linkify
 
 class MainActivity : Activity() {
     private lateinit var result: TextView
@@ -136,14 +137,52 @@ class MainActivity : Activity() {
                 conn.disconnect()
                 if (code !in 200..299) throw IllegalStateException("GitHub respondió HTTP $code: " + JSONObject(response).optString("message", "comprueba el token y sus permisos"))
                 val issue = JSONObject(response)
-                val issueUrl = issue.optString("html_url")
+                val issueNumber = issue.optInt("number")
                 runOnUiThread {
-                    result.text = "¡Solicitud enviada! GitHub está creando el port nativo.\n\nSolicitud: $issueUrl\n\nCuando termine, el APK aparecerá en Releases del repositorio. La ROM se elimina de la solicitud al finalizar el workflow."
+                    result.text = "Solicitud enviada (#$issueNumber). GitHub está compilando el APK. La app comprobará el resultado automáticamente."
                     tokenInput.setText("")
                     tokenInput.isEnabled = true
                 }
+                pollBuildResult(issueNumber, token)
             } catch (e: Exception) {
                 runOnUiThread { result.text = "No se pudo iniciar la compilación: ${e.message ?: "error de conexión"}"; tokenInput.isEnabled = true }
+            }
+        }.start()
+    }
+
+    private fun pollBuildResult(issueNumber: Int, token: String) {
+        Thread {
+            try {
+                repeat(180) {
+                    Thread.sleep(10000)
+                    val conn = (URL("https://api.github.com/repos/nodexezzz-spec/PortGB/issues/$issueNumber/comments").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"; connectTimeout = 15000; readTimeout = 20000
+                        setRequestProperty("Accept", "application/vnd.github+json")
+                        setRequestProperty("Authorization", "Bearer $token")
+                        setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+                    }
+                    val code = conn.responseCode
+                    val response = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+                    conn.disconnect()
+                    if (code !in 200..299) throw IllegalStateException("No se pudo consultar el estado (HTTP $code).")
+                    val comments = org.json.JSONArray(response)
+                    for (i in 0 until comments.length()) {
+                        val body = comments.getJSONObject(i).optString("body")
+                        if (body.contains("GAMEPORT_BUILD_READY")) {
+                            val releaseUrl = Regex("https://github\\.com/[^\\s]+/releases/tag/[^\\s]+").find(body)?.value ?: "https://github.com/nodexezzz-spec/PortGB/releases"
+                            runOnUiThread {
+                                result.text = "¡APK terminado! Pulsa el enlace para abrir la descarga:\\n$releaseUrl"
+                                Linkify.addLinks(result, Linkify.WEB_URLS)
+                                result.movementMethod = android.text.method.LinkMovementMethod.getInstance()
+                            }
+                            return@Thread
+                        }
+                    }
+                    runOnUiThread { result.text = "GitHub sigue compilando el APK…\\nSolicitud #$issueNumber\\nComprobando cada 10 segundos." }
+                }
+                runOnUiThread { result.text = "La compilación sigue en curso. Puedes consultar el estado en VER COMPILACIONES DE PORTGB." }
+            } catch (e: Exception) {
+                runOnUiThread { result.text = "No se pudo consultar el resultado: ${e.message ?: "error de conexión"}." }
             }
         }.start()
     }
