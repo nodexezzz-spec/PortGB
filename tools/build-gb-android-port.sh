@@ -76,6 +76,10 @@ if [[ "$ACTUAL_COMMIT" != "$GBRECOMP_COMMIT" ]]; then
   exit 2
 fi
 
+# Add Android on-screen controls and a live FPS counter to every generated port.
+python3 "$ROOT_DIR/tools/patch-gb-android-touch.py" "$ENGINE_DIR/runtime/src/platform_sdl.cpp"
+
+
 BUILD_DIR="$ENGINE_DIR/build-gameport-studio"
 cmake -G Ninja -S "$ENGINE_DIR" -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF
 cmake --build "$BUILD_DIR" --target gbrecomp --parallel 2
