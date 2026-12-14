@@ -200,8 +200,8 @@ class MainActivity : Activity() {
     private fun pollGbaBuildResult(requestId: String, token: String) {
         Thread {
             try {
-                repeat(180) {
-                    Thread.sleep(15000)
+                repeat(360) {
+                    Thread.sleep(30000)
                     val url = URL("https://api.github.com/repos/nodexezzz-spec/PortGB/releases/tags/game-port-gba-" + requestId)
                     val conn = (url.openConnection() as HttpURLConnection).apply {
                         requestMethod = "GET"; connectTimeout = 20000; readTimeout = 30000
