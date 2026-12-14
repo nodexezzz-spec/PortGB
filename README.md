@@ -24,7 +24,7 @@ The app build is deliberately independent of the emulator smoke test. If GitHub'
 
 The GB/GBC workflow uses the pinned native recompiler and creates a per-game Android project. Compatibility is experimental and depends on the game's code paths and the runtime implementation.
 
-- [GB/GBC workflow](https://github.com/nodexezzz-spec/PortGB/actions/workflows/gb-gbc-recompiler.yml)
+- [GB/GBC port build workflow](https://github.com/nodexezzz-spec/PortGB/actions/workflows/build-gb-port.yml) and [GB/GBC recompiler regression workflow](https://github.com/nodexezzz-spec/PortGB/actions/workflows/gb-gbc-recompiler.yml)
 - [GB/GBC Android guide](docs/GB_GBC_ANDROID.md)
 
 ## GBA native build
