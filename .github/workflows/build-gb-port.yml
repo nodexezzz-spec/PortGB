@@ -1,0 +1,168 @@
+name: Build a native Game Boy port
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: gb-port-issue-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  build-gb-port:
+    if: startsWith(github.event.issue.title, 'PORT-BUILD:')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check private repository and request
+        env:
+          REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+        run: |
+          test "$REPOSITORY_PRIVATE" = "true" || { echo "Refusing to process ROM data in a public repository."; exit 1; }
+          python3 - <<'PY'
+          import os, sys
+          body = (os.environ.get("ISSUE_BODY") or "").strip()
+          if body == "GAMEPORT_SYNTHETIC_TEST":
+              print("Synthetic homebrew smoke-test requested.")
+              sys.exit(0)
+          start, end = "<!-- GAMEPORT_ROM_START -->", "<!-- GAMEPORT_ROM_END -->"
+          if body.count(start) != 1 or body.count(end) != 1 or body.index(start) >= body.index(end):
+              print("Missing or invalid ROM payload markers.")
+              sys.exit(1)
+          payload = body.split(start, 1)[1].split(end, 1)[0].strip()
+          if not payload or len(payload) > 60000:
+              print("Compressed ROM payload is empty or exceeds the safe workflow input limit.")
+              sys.exit(1)
+          if any(c not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=\n\r" for c in payload):
+              print("ROM payload contains invalid base64 characters.")
+              sys.exit(1)
+          PY
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+
+      - name: Install Android SDK and NDK
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Install native build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ python3 git
+
+      - name: Checkout SDL2 source
+        run: |
+          git clone --depth 1 --branch release-2.30.11 https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/SDL2"
+          test -f "$RUNNER_TEMP/SDL2/CMakeLists.txt"
+
+      - name: Prepare and validate ROM
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+        run: |
+          python3 - <<'PY'
+          import base64, gzip, os, pathlib, sys
+          body = (os.environ.get("ISSUE_BODY") or "").strip()
+          if body == "GAMEPORT_SYNTHETIC_TEST":
+              raw = bytearray(32 * 1024)
+              # Minimal original homebrew test cartridge: jump over the header, then idle.
+              raw[0x100:0x103] = bytes((0xC3, 0x50, 0x01))
+              raw[0x104:0x134] = bytes((
+                  0xCE,0xED,0x66,0x66,0xCC,0x0D,0x00,0x0B,0x03,0x73,0x00,0x83,
+                  0x00,0x0C,0x00,0x0D,0x00,0x08,0x11,0x1F,0x88,0x89,0x00,0x0E,
+                  0xDC,0xCC,0x6E,0xE6,0xDD,0xDD,0xD9,0x99,0xBB,0xBB,0x67,0x63,
+                  0x6E,0x0E,0xEC,0xCC,0xDD,0xDC,0x99,0x9F,0xBB,0xB9,0x33,0x3E))
+              raw[0x134:0x13C] = b"PORTTEST"
+              raw[0x143] = 0x00
+              raw[0x147] = 0x00
+              raw[0x148] = 0x00
+              raw[0x149] = 0x00
+              raw[0x150:0x152] = bytes((0x18, 0xFE))
+              checksum = 0
+              for byte in raw[0x134:0x14D]:
+                  checksum = (checksum - byte - 1) & 0xFF
+              raw[0x14D] = checksum
+              print("Generated original 32 KiB synthetic Game Boy test ROM.")
+          else:
+              start, end = "<!-- GAMEPORT_ROM_START -->", "<!-- GAMEPORT_ROM_END -->"
+              payload = body.split(start, 1)[1].split(end, 1)[0].strip()
+              try:
+                  raw = bytearray(gzip.decompress(base64.b64decode(payload, validate=True)))
+              except Exception as exc:
+                  raise SystemExit(f"Could not decode compressed ROM payload: {exc}")
+          if len(raw) < 0x150 or raw[0x104:0x107] != bytes((0xCE, 0xED, 0x66)):
+              raise SystemExit("Input is not a valid Game Boy / Game Boy Color ROM image.")
+          checksum = 0
+          for byte in raw[0x134:0x14D]:
+              checksum = (checksum - byte - 1) & 0xFF
+          if checksum != raw[0x14D]:
+              raise SystemExit("Game Boy header checksum is invalid.")
+          out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "user-game.gb"
+          out.write_bytes(raw)
+          print(f"ROM validated ({len(raw)} bytes). ROM is not uploaded as an artifact or committed.")
+          PY
+
+      - name: Generate and compile native Android port
+        run: |
+          bash tools/build-gb-android-port.sh \
+            --rom "$RUNNER_TEMP/user-game.gb" \
+            --output "$RUNNER_TEMP/game-port" \
+            --sdl2-source "$RUNNER_TEMP/SDL2"
+
+      - name: Verify generated APK
+        run: |
+          APK="$RUNNER_TEMP/game-port/android/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          unzip -t "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c 4 "$APK"
+          mkdir -p "$RUNNER_TEMP/verified-port"
+          cp "$APK" "$RUNNER_TEMP/verified-port/Game-Port-GB-debug.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Native-GB-Port-APK
+          path: ${{ runner.temp }}/verified-port/Game-Port-GB-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish completed game port APK
+        if: success() && github.event.issue.body != 'GAMEPORT_SYNTHETIC_TEST'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: game-port-${{ github.event.issue.number }}
+          name: Game port APK #${{ github.event.issue.number }}
+          body: |
+            Native Android port generated by GamePort Studio.
+            The APK was built and passed archive, signature, and alignment checks.
+          files: ${{ runner.temp }}/verified-port/Game-Port-GB-debug.apk
+          fail_on_unmatched_files: true
+
+      - name: Remove ROM payload from the build request
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            await github.rest.issues.update({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body: "Build request processed. Any ROM payload has been cleared from this issue.",
+              state: "closed"
+            });
