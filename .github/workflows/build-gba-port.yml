@@ -101,7 +101,7 @@ jobs:
             -PgbaRecompiler="$GBARECOMP_CORE" \
             -PgbaPython="$(command -v python3)" \
             -PgbaCmakeVersion="$GBA_CMAKE_VERSION" \
-            -PgbaAbis=arm64-v8a -PgbaNativeJobs=2 \\
+            -PgbaAbis=arm64-v8a -PgbaNativeJobs=2 \
             -PprivateRom="$PWD/ports/usergame/roms/usergame.gba"
 
       - name: Verify APK
@@ -145,7 +145,11 @@ jobs:
           if [ -n "$INPUT_FILE" ] && [ -f "$INPUT_FILE" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git rm -f "$INPUT_FILE"
-            git commit -m "Remove temporary GBA build input"
-            git push
+            git fetch origin "$GITHUB_REF_NAME"
+            git reset --hard FETCH_HEAD
+            if [ -f "$INPUT_FILE" ]; then
+              git rm -f "$INPUT_FILE"
+              git commit -m "Remove temporary GBA build input"
+              git push origin "HEAD:$GITHUB_REF_NAME"
+            fi
           fi
