@@ -1,0 +1,46 @@
+name: GB/GBC native recompiler
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'tools/build-native-rom.sh'
+      - 'tools/build-gb-android-port.sh'
+      - 'tools/recompile-gba.sh'
+      - 'docs/GB_GBC_ANDROID.md'
+      - 'docs/ROM_COMPATIBILITY.md'
+      - '.github/workflows/gb-gbc-recompiler.yml'
+      - 'README.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install compiler and SDL2 development dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ python3 libsdl2-dev
+      - name: Checkout pinned GB/GBC recompiler
+        run: |
+          git clone --filter=blob:none https://github.com/arcanite24/gb-recompiled.git "$RUNNER_TEMP/gb-recompiled"
+          git -C "$RUNNER_TEMP/gb-recompiled" checkout 9150f87d82fa98abcb6ea22329170463f9702eb8
+          test "$(git -C "$RUNNER_TEMP/gb-recompiled" rev-parse HEAD)" = "9150f87d82fa98abcb6ea22329170463f9702eb8"
+      - name: Configure compiler and test suite
+        run: cmake -G Ninja -S "$RUNNER_TEMP/gb-recompiled" -B "$RUNNER_TEMP/gb-recompiled/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=ON
+      - name: Build GB/GBC compiler and runtime
+        run: cmake --build "$RUNNER_TEMP/gb-recompiled/build" --parallel 2
+      - name: Run upstream regression suite
+        run: ctest --test-dir "$RUNNER_TEMP/gb-recompiled/build" --output-on-failure --parallel 2
+      - name: Validate all-console ROM build entry points
+        run: |
+          bash -n tools/build-native-rom.sh
+          bash -n tools/build-gb-android-port.sh
+          bash -n tools/recompile-gba.sh
+          bash tools/build-native-rom.sh --help
+          bash tools/build-gb-android-port.sh --help
+          bash tools/recompile-gba.sh --help
