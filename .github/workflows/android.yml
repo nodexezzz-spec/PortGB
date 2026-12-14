@@ -37,6 +37,6 @@ jobs:
           name: GamePort Studio 0.8.0 (build ${{ github.run_number }})
           body: |
             GamePort Studio 0.8.0 Android APK.
-            Includes the in-app Game Boy / Game Boy Color native port build request flow.
+            Includes in-app native build requests for Game Boy, Game Boy Color and per-ROM Game Boy Advance ports.
           files: app/build/outputs/apk/debug/*.apk
           fail_on_unmatched_files: true
