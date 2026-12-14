@@ -154,6 +154,20 @@ jobs:
           files: ${{ runner.temp }}/verified-port/Game-Port-GB-debug.apk
           fail_on_unmatched_files: true
 
+      - name: Notify the app that the APK is ready
+        if: success() && github.event.issue.body != 'GAMEPORT_SYNTHETIC_TEST'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const tag = `game-port-${context.issue.number}`;
+            const releaseUrl = `https://github.com/${context.repo.owner}/${context.repo.repo}/releases/tag/${tag}`;
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body: `<!-- GAMEPORT_BUILD_READY -->\n✅ **APK listo.**\n\nDescarga: ${releaseUrl}\n\nPuedes abrir este enlace desde GamePort Studio.`
+            });
+
       - name: Remove ROM payload from the build request
         if: always()
         uses: actions/github-script@v7
