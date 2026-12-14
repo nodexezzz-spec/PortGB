@@ -1,0 +1,42 @@
+name: Build GamePort Studio APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate native port builder script
+        run: |
+          bash -n tools/build-native-port.sh
+          bash tools/build-native-port.sh --help
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build debug APK
+        run: gradle --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GamePort-Studio-0.8.0
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
+      - name: Publish APK as a GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: gameport-studio-0.8.0-build-${{ github.run_number }}
+          name: GamePort Studio 0.8.0 (build ${{ github.run_number }})
+          body: |
+            GamePort Studio 0.8.0 Android APK.
+            Includes the in-app Game Boy / Game Boy Color native port build request flow.
+          files: app/build/outputs/apk/debug/*.apk
+          fail_on_unmatched_files: true
