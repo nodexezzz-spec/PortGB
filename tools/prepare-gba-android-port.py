@@ -59,6 +59,11 @@ resize_view = false
 shadow = false
 '''
 (out/"android"/"game_android.toml").write_text(runtime,encoding="utf-8")
+
+strings = out/"android"/"app"/"src"/"main"/"res"/"values"/"strings.xml"
+strings.parent.mkdir(parents=True, exist_ok=True)
+strings.write_text('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <string name="app_name">'+title+'</string>\n</resources>\n', encoding="utf-8")
+
 build=f'''import java.security.MessageDigest
 
 plugins {{ id "com.android.application" }}
