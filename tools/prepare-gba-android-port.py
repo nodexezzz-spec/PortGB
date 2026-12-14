@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Create an isolated per-ROM GBARecomp Android project from the shared host."""
+import argparse, hashlib, re, shutil
+from pathlib import Path
+
+p=argparse.ArgumentParser()
+p.add_argument("--rom",required=True)
+p.add_argument("--output",required=True)
+a=p.parse_args()
+rom=Path(a.rom).resolve()
+out=Path(a.output).resolve()
+data=rom.read_bytes()
+if len(data)<0xC0: raise SystemExit("GBA image is shorter than its cartridge header.")
+code=data[0xAC:0xB0]
+if not all((48<=b<=57 or 65<=b<=90) for b in code) or not any(65<=b<=90 for b in code):
+    raise SystemExit("Invalid GBA game code.")
+checksum=(-sum(data[0xA0:0xBD])-0x19)&0xFF
+if data[0xBD]!=checksum: raise SystemExit("GBA header complement is invalid.")
+title=data[0xA0:0xAC].decode("ascii","replace").strip(" \0") or "GBA Game"
+title=re.sub(r"[^A-Za-z0-9 _.-]","",title)[:32] or "GBA Game"
+digest=hashlib.sha1(data).hexdigest()
+(out/"roms").mkdir(parents=True,exist_ok=True)
+(out/"variants"/"usergame").mkdir(parents=True,exist_ok=True)
+(out/"android").mkdir(parents=True,exist_ok=True)
+shutil.copytree(Path("ports/rkanoid/android"),out/"android",dirs_exist_ok=True)
+target=out/"roms"/"usergame.gba"
+shutil.copyfile(rom,target)
+shared=f'''[game]
+name = "{title}"
+short_name = "usergame"
+default_region = "usa"
+
+[program]
+name = "{title}"
+id = "{code.decode('ascii')}"
+load_address = 0x08000000
+size = 0x{len(data):08X}
+entry_pc = 0x08000000
+
+[identity]
+sha1 = "{digest}"
+'''
+(out/"variants"/"usergame"/"game.toml").write_text(shared,encoding="utf-8")
+runtime=shared+'''
+[rom]
+path = "../../roms/usergame.gba"
+sha1 = "'''+digest+'''"
+
+[runtime]
+debug_port = 19878
+window_title = "'''+title+''' — Native"
+
+[video]
+screen = "raw"
+view_width = 240
+resize_view = false
+
+[audio]
+shadow = false
+'''
+(out/"android"/"game_android.toml").write_text(runtime,encoding="utf-8")
+build=f'''import java.security.MessageDigest
+
+plugins {{ id "com.android.application" }}
+
+def gameRoot = rootDir.parentFile
+def romFile = new File(gameRoot, "roms/usergame.gba")
+def romSha1 = MessageDigest.getInstance("SHA-1").digest(romFile.bytes).encodeHex().toString()
+def engineRoot = new File(gameRoot, "../../native/gbarecomp")
+def recompUiRoot = new File(gameRoot, "../../native/recomp-ui")
+
+ext.gbaGame = [
+    namespace      : "com.nodex.gameport.usergame",
+    applicationId  : "com.nodex.gameport.usergame",
+    versionCode    : 1,
+    versionName    : "1.0.0",
+    title          : "{title}",
+    romLabel       : "{title} GBA ROM",
+    romSha1        : [romSha1],
+    romSize        : romFile.length(),
+    romFile        : romFile.name,
+    biosRequired   : false,
+    orientation    : "landscape",
+    payloadVersion : "1",
+    setupNote      : "Importa la misma ROM GBA que has seleccionado en GamePort Studio.",
+    variant        : "usergame",
+    gameToml       : new File(rootDir, "game_android.toml"),
+    gameRoot       : gameRoot,
+    engineRoot     : engineRoot,
+    recompUiRoot   : recompUiRoot,
+    releaseAbis    : ["arm64-v8a"],
+    debugAbis      : ["arm64-v8a"],
+    nativeJobs     : 2,
+]
+
+apply from: new File(engineRoot, "platform/android/gbarecomp-app.gradle")
+'''
+(out/"android"/"app"/"build.gradle").write_text(build,encoding="utf-8")
+print(f"Prepared native GBA project: {title} ({code.decode('ascii')})")
+print(f"ROM SHA-1: {digest}; size: {len(data)} bytes")
