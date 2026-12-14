@@ -48,7 +48,7 @@ class MainActivity : Activity() {
         page.addView(selected)
         page.addView(space(14))
         page.addView(label("2. Token de GitHub", 17f, Color.WHITE, true))
-        page.addView(label("Token fine-grained para nodexezzz-spec/PortGB con permisos Issues: Read and write y Contents: Read. Se usa para enviar la ROM y descargar el APK; no se guarda.", 13f, Color.LTGRAY, false))
+        page.addView(label("Token fine-grained para nodexezzz-spec/PortGB con permisos Contents: Read and write e Issues: Read and write. Se usa para subir temporalmente tu ROM privada y descargar el APK; no se guarda.", 13f, Color.LTGRAY, false))
         tokenInput = EditText(this).apply {
             hint = "ghp_… / github_pat_…"
             setTextColor(Color.WHITE); setHintTextColor(Color.GRAY)
@@ -66,7 +66,7 @@ class MainActivity : Activity() {
         page.addView(result, matchWrap())
         page.addView(space(18))
         page.addView(label("Cómo funciona", 17f, Color.WHITE, true))
-        page.addView(label("La app comprueba la cabecera GB/GBC, comprime la ROM y envía una solicitud al repositorio privado. GitHub Actions ejecuta el recompilador nativo y, si la compilación pasa las verificaciones, publica el APK en Releases. No es un emulador. La compatibilidad depende del juego y del hardware que use.", 14f, Color.LTGRAY, false))
+        page.addView(label("La app detecta GB/GBC/GBA. GitHub Actions genera el port nativo y descarga el APK en el teléfono. En GBA, la ROM se sube temporalmente al repositorio privado y se elimina al terminar. No es un emulador; la compatibilidad depende del juego.", 14f, Color.LTGRAY, false))
         page.addView(space(14))
         page.addView(Button(this).apply {
             text = "VER COMPILACIONES DE PORTGB"
@@ -92,7 +92,7 @@ class MainActivity : Activity() {
                 val info = validateRom(bytes)
                 selectedPlatform = if (info.startsWith("GBA")) "GBA" else "GB/GBC"
                 selected.text = "$selectedName • ${bytes.size} bytes • $info"
-                result.text = "ROM válida. Introduce tu token de GitHub y pulsa CREAR APK DEL JUEGO."
+                result.text = if (selectedPlatform == "GBA") "ROM GBA detectada. Introduce tu token y pulsa CREAR APK DEL JUEGO." else "ROM GB/GBC válida. Introduce tu token y pulsa CREAR APK DEL JUEGO."
             } catch (e: Exception) {
                 romBytes = null
                 selected.text = selectedName
@@ -123,7 +123,11 @@ class MainActivity : Activity() {
     private fun submitPortBuild() {
         val rom = romBytes ?: run { result.text = "Primero selecciona una ROM GB/GBC válida."; return }
         val token = tokenInput.text.toString().trim()
-        if (token.isBlank()) { result.text = "Introduce un token fine-grained con Issues: Read and write y Contents: Read para nodexezzz-spec/PortGB."; return }
+        if (token.isBlank()) { result.text = "Introduce un token con Contents: Read and write e Issues: Read and write para nodexezzz-spec/PortGB."; return }
+        if (selectedPlatform == "GBA") {
+            submitGbaBuild(rom, token)
+            return
+        }
         result.text = "Comprimiendo ROM y enviando solicitud a GitHub…"
         tokenInput.isEnabled = false
         Thread {
@@ -160,6 +164,78 @@ class MainActivity : Activity() {
                 pollBuildResult(issueNumber, token)
             } catch (e: Exception) {
                 runOnUiThread { result.text = "No se pudo iniciar la compilación: ${e.message ?: "error de conexión"}"; tokenInput.isEnabled = true }
+            }
+        }.start()
+    }
+
+    private fun submitGbaBuild(rom: ByteArray, token: String) {
+        val requestId = "gba-" + System.currentTimeMillis().toString()
+        result.text = "Subiendo ROM GBA al repositorio privado para iniciar GitHub Actions…"
+        tokenInput.isEnabled = false
+        Thread {
+            try {
+                val path = "build-inputs/" + requestId + ".gba"
+                val payload = JSONObject().put("message", "Temporary GBA build input " + requestId)
+                    .put("content", Base64.encodeToString(rom, Base64.NO_WRAP)).toString()
+                val conn = (URL("https://api.github.com/repos/nodexezzz-spec/PortGB/contents/" + path).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "PUT"; connectTimeout = 30000; readTimeout = 120000; doOutput = true
+                    setRequestProperty("Accept", "application/vnd.github+json")
+                    setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+                    setRequestProperty("Authorization", "Bearer " + token)
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                }
+                conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                val code = conn.responseCode
+                val response = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+                conn.disconnect()
+                if (code !in 200..299) throw IllegalStateException("GitHub respondió HTTP " + code + ": " + JSONObject(response).optString("message", "revisa Contents: Read and write"))
+                runOnUiThread { result.text = "ROM subida. GitHub Actions está creando el port GBA…"; tokenInput.setText("") }
+                pollGbaBuildResult(requestId, token)
+            } catch (e: Exception) {
+                runOnUiThread { result.text = "No se pudo iniciar el port GBA: " + (e.message ?: "error"); tokenInput.isEnabled = true }
+            }
+        }.start()
+    }
+
+    private fun pollGbaBuildResult(requestId: String, token: String) {
+        Thread {
+            try {
+                repeat(180) {
+                    Thread.sleep(15000)
+                    val url = URL("https://api.github.com/repos/nodexezzz-spec/PortGB/releases/tags/game-port-gba-" + requestId)
+                    val conn = (url.openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"; connectTimeout = 20000; readTimeout = 30000
+                        setRequestProperty("Accept", "application/vnd.github+json")
+                        setRequestProperty("Authorization", "Bearer " + token)
+                        setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+                    }
+                    val code = conn.responseCode
+                    val body = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+                    conn.disconnect()
+                    if (code == 200) {
+                        val assets = JSONObject(body).optJSONArray("assets") ?: org.json.JSONArray()
+                        var ready = false
+                        for (i in 0 until assets.length()) {
+                            if (assets.getJSONObject(i).optString("name") == "Game-Port-GBA-debug.apk") ready = true
+                        }
+                        if (ready) {
+                            runOnUiThread { result.text = "APK GBA compilado. Descargando directamente al teléfono…" }
+                            downloadReleaseApk("game-port-gba-" + requestId, "Game-Port-GBA-debug.apk", "GamePort-GBA-" + requestId + ".apk", token)
+                            runOnUiThread {
+                                result.text = "¡APK GBA descargado! Guardado en Descargas/GamePortStudio."
+                                result.setTextColor(Color.rgb(150, 255, 170))
+                                tokenInput.isEnabled = true
+                            }
+                            return@Thread
+                        }
+                    } else if (code != 404) {
+                        throw IllegalStateException("GitHub API HTTP " + code + ": " + JSONObject(body).optString("message"))
+                    }
+                    runOnUiThread { result.text = "GitHub está recompilando el juego GBA… Solicitud: " + requestId }
+                }
+                runOnUiThread { result.text = "La compilación GBA sigue en curso. Consulta GitHub Actions más tarde."; tokenInput.isEnabled = true }
+            } catch (e: Exception) {
+                runOnUiThread { result.text = "Error al obtener el APK GBA: " + (e.message ?: "error"); tokenInput.isEnabled = true }
             }
         }.start()
     }
