@@ -80,6 +80,10 @@ jobs:
           test -s ports/usergame/variants/usergame/game.toml
           test -s ports/usergame/android/game_android.toml
           test -s ports/usergame/android/app/build.gradle
+          ROM_SHA1="$(sha1sum ports/usergame/roms/usergame.gba | awk '{print $1}')"
+          EXPECTED_APP_ID="com.nodex.gameport.g${ROM_SHA1:0:12}"
+          grep -Fq "applicationId  : \"${EXPECTED_APP_ID}\"" ports/usergame/android/app/build.gradle
+          echo "Verified unique per-ROM Android application ID: ${EXPECTED_APP_ID}"
 
       - name: Read the per-ROM Android package ID
         id: package
