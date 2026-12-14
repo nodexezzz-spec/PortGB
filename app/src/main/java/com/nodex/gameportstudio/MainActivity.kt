@@ -314,9 +314,16 @@ class MainActivity : Activity() {
                 }
                 runOnUiThread { result.text = "La compilación sigue en curso. Abre la app más tarde para volver a consultar el resultado." }
             } catch (e: Exception) {
+                val dnsFailure = generateSequence(e as Throwable?) { it.cause }.any { it is java.net.UnknownHostException }
+                val detail = if (dnsFailure) {
+                    "El teléfono no puede resolver api.github.com por DNS. El token no se ha podido comprobar. Cambia entre Wi‑Fi y datos móviles, revisa DNS privado/VPN y vuelve a intentarlo."
+                } else {
+                    "No se pudo descargar el APK: ${e.message ?: "error de conexión"}. Si aparece HTTP 401/403, revisa el token y sus permisos."
+                }
                 runOnUiThread {
-                    result.text = "No se pudo descargar el APK: ${e.message ?: "error de conexión"}. Comprueba que el token tenga Contents: Read además de Issues: Read and write."
+                    result.text = detail
                     result.setTextColor(Color.WHITE)
+                    tokenInput.isEnabled = true
                 }
             }
         }.start()
