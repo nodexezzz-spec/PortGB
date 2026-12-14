@@ -19,6 +19,7 @@ if data[0xBD]!=checksum: raise SystemExit("GBA header complement is invalid.")
 title=data[0xA0:0xAC].decode("ascii","replace").strip(" \0") or "GBA Game"
 title=re.sub(r"[^A-Za-z0-9 _.-]","",title)[:32] or "GBA Game"
 digest=hashlib.sha1(data).hexdigest()
+package_id="com.nodex.gameport.g"+digest[:12]
 (out/"roms").mkdir(parents=True,exist_ok=True)
 (out/"variants"/"usergame").mkdir(parents=True,exist_ok=True)
 (out/"android").mkdir(parents=True,exist_ok=True)
@@ -94,8 +95,8 @@ def engineRoot = new File(gameRoot, "../../native/gbarecomp")
 def recompUiRoot = new File(gameRoot, "../../native/recomp-ui")
 
 ext.gbaGame = [
-    namespace      : "com.nodex.gameport.usergame",
-    applicationId  : "com.nodex.gameport.usergame",
+    namespace      : "{package_id}",
+    applicationId  : "{package_id}",
     versionCode    : 1,
     versionName    : "1.0.0",
     title          : "{title}",
