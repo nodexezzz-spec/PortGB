@@ -300,6 +300,7 @@ class MainActivity : Activity() {
             repeat(360) { attempt ->
                 try {
                     Thread.sleep(30000)
+                    if (!buildPrefs().getBoolean("pending", false)) return@Thread
                     val url = URL("https://api.github.com/repos/nodexezzz-spec/PortGB/releases/tags/game-port-gba-" + requestId)
                     val conn = (url.openConnection() as HttpURLConnection).apply {
                         requestMethod = "GET"; connectTimeout = 20000; readTimeout = 30000
@@ -366,6 +367,7 @@ class MainActivity : Activity() {
             try {
                 repeat(180) {
                     Thread.sleep(10000)
+                    if (!buildPrefs().getBoolean("pending", false)) return@Thread
                     val commentsUrl = URL("https://api.github.com/repos/nodexezzz-spec/PortGB/issues/$issueNumber/comments")
                     val commentsConn = (commentsUrl.openConnection() as HttpURLConnection).apply {
                         requestMethod = "GET"; connectTimeout = 15000; readTimeout = 20000
