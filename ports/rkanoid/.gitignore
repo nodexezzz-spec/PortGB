@@ -1,0 +1,5 @@
+roms/*.gba
+variants/rkanoid/generated/
+android/.gradle/
+android/build/
+android/app/build/
