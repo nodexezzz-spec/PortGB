@@ -452,6 +452,9 @@ class MainActivity : Activity() {
         if (repoCheck.first == 401) throw IllegalStateException("GitHub rechaza el token (401): está mal copiado, caducado o revocado.")
         if (repoCheck.first == 404) throw IllegalStateException("El token no puede ver nodexezzz-spec/PortGB. En Repository access selecciona ese repositorio.")
         if (repoCheck.first !in 200..299) throw IllegalStateException("Error comprobando el repositorio (HTTP ${repoCheck.first}): ${JSONObject(repoCheck.second).optString("message")}")
+        if (!JSONObject(repoCheck.second).optBoolean("private", false)) {
+            throw IllegalStateException("El repositorio PortGB debe ser privado antes de subir una ROM. Hazlo privado en GitHub y vuelve a intentarlo.")
+        }
 
         val contentsCheck = githubGet(token, "/repos/nodexezzz-spec/PortGB/contents/README.md")
         if (contentsCheck.first == 401 || contentsCheck.first == 403) {
