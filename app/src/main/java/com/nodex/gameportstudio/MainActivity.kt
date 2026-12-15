@@ -196,10 +196,24 @@ class MainActivity : Activity() {
                     GZIPOutputStream(out).use { it.write(rom) }
                     out.toByteArray()
                 }
-                val payload = Base64.encodeToString(compressed, Base64.NO_WRAP)
-                require(payload.length <= 64000) { "ROM demasiado grande para el canal de solicitud actual (límite comprimido: 64.000 caracteres)." }
+                val requestId = "gb-" + System.currentTimeMillis().toString()
+                val path = "build-inputs/" + requestId + ".gz"
+                val uploadJson = JSONObject().put("message", "Temporary compressed GB build input " + requestId)
+                    .put("content", Base64.encodeToString(compressed, Base64.NO_WRAP)).toString()
+                val uploadConn = (URL("https://api.github.com/repos/nodexezzz-spec/PortGB/contents/" + path).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "PUT"; connectTimeout = 30000; readTimeout = 120000; doOutput = true
+                    setRequestProperty("Accept", "application/vnd.github+json")
+                    setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+                    setRequestProperty("Authorization", "Bearer $token")
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                }
+                uploadConn.outputStream.use { it.write(uploadJson.toByteArray(Charsets.UTF_8)) }
+                val uploadCode = uploadConn.responseCode
+                val uploadResponse = (if (uploadCode in 200..299) uploadConn.inputStream else uploadConn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+                uploadConn.disconnect()
+                if (uploadCode !in 200..299) throw IllegalStateException(explainWriteFailure("contents", uploadCode, uploadResponse))
                 val title = "PORT-BUILD: " + selectedName.take(70)
-                val body = "<!-- GAMEPORT_ROM_START -->\n" + payload + "\n<!-- GAMEPORT_ROM_END -->"
+                val body = "GAMEPORT_ROM_PATH: " + path
                 val json = JSONObject().put("title", title).put("body", body).toString()
                 val conn = (URL("https://api.github.com/repos/nodexezzz-spec/PortGB/issues").openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"; connectTimeout = 20000; readTimeout = 30000
