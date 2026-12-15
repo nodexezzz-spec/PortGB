@@ -111,34 +111,11 @@ jobs:
           gradle-version: '8.13'
           validate-wrappers: false
 
-      - name: Restore private BIOS for native recompilation
-        env:
-          GBA_BIOS_BASE64: ${{ secrets.GBA_BIOS_BASE64 }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ -z "${GBA_BIOS_BASE64:-}" ]; then
-            echo "::error::Missing repository Actions secret GBA_BIOS_BASE64. Add the base64-encoded 16 KiB BIOS dump in Settings > Secrets and variables > Actions."
-            exit 1
-          fi
-          BIOS="$RUNNER_TEMP/gba_bios.bin"
-          printf '%s' "$GBA_BIOS_BASE64" | base64 --decode > "$BIOS"
-          test "$(stat -c%s "$BIOS")" -eq 16384
-          ACTUAL_SHA1="$(sha1sum "$BIOS" | awk '{print $1}')"
-          EXPECTED_SHA1="300c20df6731a33952ded8c436f7f186d25d3492"
-          if [ "$ACTUAL_SHA1" != "$EXPECTED_SHA1" ]; then
-            echo "::error::The BIOS secret has an unexpected SHA-1; refusing to compile it."
-            exit 1
-          fi
-          echo "GBA_BIOS_PATH=$BIOS" >> "$GITHUB_ENV"
-          echo "Verified private GBA BIOS (16 KiB); it will be statically recompiled into the native library."
-
       - name: Compile native ARM64 APK
         run: |
           set -euo pipefail
           gradle --no-daemon -p ports/usergame/android :app:assembleDebug \
             -PgbaRom="$PWD/${{ steps.input.outputs.file }}" \
-            -PgbaBios="$GBA_BIOS_PATH" \
             -PgbaRecompiler="$GBARECOMP_CORE" \
             -PgbaPython="$(command -v python3)" \
             -PgbaCmakeVersion="$GBA_CMAKE_VERSION" \
@@ -175,11 +152,10 @@ jobs:
           files: ${{ runner.temp }}/verified/Game-Port-GBA-debug.apk
           fail_on_unmatched_files: true
 
-      - name: Remove temporary ROM and BIOS
+      - name: Remove temporary ROM input
         if: always()
         env:
           INPUT_FILE: ${{ steps.input.outputs.file }}
-          BIOS_FILE: ${{ runner.temp }}/gba_bios.bin
         run: |
           if [ -n "$INPUT_FILE" ] && [ -f "$INPUT_FILE" ]; then
             git config user.name "github-actions[bot]"
@@ -189,7 +165,4 @@ jobs:
             git rm -f "$INPUT_FILE"
             git commit -m "Remove temporary GBA build input" || true
             git push origin "HEAD:$GITHUB_REF_NAME" || true
-          fi
-          if [ -n "$BIOS_FILE" ] && [ -f "$BIOS_FILE" ]; then
-            shred -u "$BIOS_FILE" || rm -f "$BIOS_FILE"
           fi
