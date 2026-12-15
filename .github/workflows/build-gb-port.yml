@@ -72,7 +72,7 @@ jobs:
           ISSUE_BODY: ${{ github.event.issue.body }}
         run: |
           python3 - <<'PY'
-          import base64, gzip, os, pathlib, sys
+          import base64, gzip, os, pathlib, re, sys
           body = (os.environ.get("ISSUE_BODY") or "").strip()
           if body == "GAMEPORT_SYNTHETIC_TEST":
               raw = bytearray(32 * 1024)
