@@ -35,19 +35,13 @@ The GBA pipeline uses the pinned [GBARecomp](https://github.com/mstan/gbarecomp)
 - [ROM compatibility notes](docs/ROM_COMPATIBILITY.md)
 - [Native pipeline notes](docs/PORTING_PIPELINE.md)
 
-### Private GBA BIOS configuration
+### GBA BIOS handling
 
-The GBA native recompilation workflow expects the original BIOS to be supplied at build time through a repository Actions secret. The BIOS binary is not committed to Git and is not copied into the APK as a raw asset; the build uses it as input to the native recompilation step.
+The automatic Android port workflow uses GBARecomp's built-in BIOS HLE mode. It does not require the original Nintendo BIOS file or a repository Actions secret. Implemented BIOS services are handled by the open-source runtime; services outside its HLE catalog may still require a recompiled BIOS and can remain unsupported.
 
-1. Open the private repository **Settings → Secrets and variables → Actions**.
-2. Select **New repository secret**.
-3. Set the name to exactly `GBA_BIOS_BASE64`.
-4. Paste the Base64-encoded contents of your legally obtained 16 KB GBA BIOS file as the secret value.
-5. Save the secret, then start a new GBA build from GamePort Studio so the workflow runs with the secret available.
+The BIOS HLE path avoids blocking the build on a missing secret, but it does **not** guarantee that every ROM starts. The recompiler still has code-generation gaps that must be fixed and tested per game. A build artifact is not considered playable until it passes an Android launch test.
 
-The workflow validates the decoded file's size and SHA-1 before using it. Never paste the BIOS contents into issues, pull requests, chat, logs, or a public repository. A private repository is still Git history and is not a substitute for keeping copyrighted firmware out of source control.
-
-**Important limitations:** GBARecomp does not automatically make every game playable. Generated code still depends on the upstream runtime, supported game features, build configuration and device compatibility. The GBARecomp license is PolyForm Noncommercial 1.0.0; check it before using or distributing builds. BIOS integration alone does not fix unsupported instruction handlers or prove that a game launches.
+The GBARecomp license is PolyForm Noncommercial 1.0.0; check it before using or distributing builds.
 
 ## Local native compiler build
 
