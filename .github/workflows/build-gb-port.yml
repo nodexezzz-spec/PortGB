@@ -30,17 +30,12 @@ jobs:
           if body == "GAMEPORT_SYNTHETIC_TEST":
               print("Synthetic homebrew smoke-test requested.")
               sys.exit(0)
-          start, end = "<!-- GAMEPORT_ROM_START -->", "<!-- GAMEPORT_ROM_END -->"
-          if body.count(start) != 1 or body.count(end) != 1 or body.index(start) >= body.index(end):
-              print("Missing or invalid ROM payload markers.")
+          import re
+          match = re.fullmatch(r"GAMEPORT_ROM_PATH: (build-inputs/gb-[0-9]+\\.gz)", body)
+          if not match:
+              print("Missing or invalid compressed ROM file reference.")
               sys.exit(1)
-          payload = body.split(start, 1)[1].split(end, 1)[0].strip()
-          if not payload or len(payload) > 60000:
-              print("Compressed ROM payload is empty or exceeds the safe workflow input limit.")
-              sys.exit(1)
-          if any(c not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=\n\r" for c in payload):
-              print("ROM payload contains invalid base64 characters.")
-              sys.exit(1)
+          print("Compressed ROM file reference validated.")
           PY
 
       - uses: actions/checkout@v4
@@ -100,12 +95,16 @@ jobs:
               raw[0x14D] = checksum
               print("Generated original 32 KiB synthetic Game Boy test ROM.")
           else:
-              start, end = "<!-- GAMEPORT_ROM_START -->", "<!-- GAMEPORT_ROM_END -->"
-              payload = body.split(start, 1)[1].split(end, 1)[0].strip()
+              match = re.fullmatch(r"GAMEPORT_ROM_PATH: (build-inputs/gb-[0-9]+\\.gz)", body)
+              if not match:
+                  raise SystemExit("Missing or invalid compressed ROM file reference.")
+              compressed_path = pathlib.Path(match.group(1))
+              if not compressed_path.is_file():
+                  raise SystemExit("Uploaded compressed ROM file was not found in the repository.")
               try:
-                  raw = bytearray(gzip.decompress(base64.b64decode(payload, validate=True)))
+                  raw = bytearray(gzip.decompress(compressed_path.read_bytes()))
               except Exception as exc:
-                  raise SystemExit(f"Could not decode compressed ROM payload: {exc}")
+                  raise SystemExit(f"Could not decompress uploaded ROM file: {exc}")
           if len(raw) < 0x150 or raw[0x104:0x107] != bytes((0xCE, 0xED, 0x66)):
               raise SystemExit("Input is not a valid Game Boy / Game Boy Color ROM image.")
           checksum = 0
