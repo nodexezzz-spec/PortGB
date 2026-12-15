@@ -143,7 +143,7 @@ jobs:
           unzip -Z1 "$APK" | grep -Fx 'lib/x86_64/libSDL2.so'
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c 4 "$APK"
-          cp "$APK" "$RUNNER_TEMP/diagnostics/Mario-Kart-x86_64-debug.apk"
+          cp "$APK" "$DIAG/Mario-Kart-x86_64-debug.apk"
           unzip -p "$APK" assets/payload/roms/usergame.gba | sha1sum
 
       - name: Boot the APK in an Android emulator and capture startup diagnostics
@@ -161,8 +161,9 @@ jobs:
           disable-animations: true
           script: |
             set +e
-            mkdir -p "$RUNNER_TEMP/diagnostics"
-            APK="$RUNNER_TEMP/diagnostics/Mario-Kart-x86_64-debug.apk"
+            DIAG="${{ runner.temp }}/diagnostics"
+            mkdir -p "$DIAG"
+            APK="$DIAG/Mario-Kart-x86_64-debug.apk"
             adb wait-for-device
             adb install -r "$APK"
             INSTALL_CODE=$?
@@ -171,29 +172,29 @@ jobs:
             adb shell monkey -p "$APP_ID" 1
             LAUNCH_CODE=$?
             sleep 45
-            adb shell run-as "$APP_ID" cat files/android-runtime.log > "$RUNNER_TEMP/diagnostics/android-runtime.log" 2>&1
-            adb logcat -d -v threadtime > "$RUNNER_TEMP/diagnostics/logcat.txt"
-            adb shell dumpsys activity activities > "$RUNNER_TEMP/diagnostics/activities.txt"
-            adb shell pidof "$APP_ID" > "$RUNNER_TEMP/diagnostics/pid.txt"
+            adb shell run-as "$APP_ID" cat files/android-runtime.log > "$DIAG/android-runtime.log" 2>&1
+            adb logcat -d -v threadtime > "$DIAG/logcat.txt"
+            adb shell dumpsys activity activities > "$DIAG/activities.txt"
+            adb shell pidof "$APP_ID" > "$DIAG/pid.txt"
             echo "install=$INSTALL_CODE launch=$LAUNCH_CODE"
             echo "--- runtime log ---"
-            tail -n 120 "$RUNNER_TEMP/diagnostics/android-runtime.log"
+            tail -n 120 "$DIAG/android-runtime.log"
             echo "--- fatal logcat scan ---"
-            grep -Ein 'FATAL EXCEPTION|Fatal signal|SIGSEGV|SIGABRT|Abort message|UnsatisfiedLinkError' "$RUNNER_TEMP/diagnostics/logcat.txt" || true
+            grep -Ein 'FATAL EXCEPTION|Fatal signal|SIGSEGV|SIGABRT|Abort message|UnsatisfiedLinkError' "$DIAG/logcat.txt" || true
             if [ "$INSTALL_CODE" -ne 0 ] || [ "$LAUNCH_CODE" -ne 0 ]; then exit 1; fi
-            if [ ! -s "$RUNNER_TEMP/diagnostics/pid.txt" ]; then
+            if [ ! -s "$DIAG/pid.txt" ]; then
               echo "::error::The game process exited during the 45-second startup window."
               exit 1
             fi
-            if ! grep -q 'mobile: storage=' "$RUNNER_TEMP/diagnostics/android-runtime.log"; then
+            if ! grep -q 'mobile: storage=' "$DIAG/android-runtime.log"; then
               echo "::error::The native runtime did not reach mobile_prepare_process()."
               exit 1
             fi
-            if grep -Eiq 'FATAL EXCEPTION|Fatal signal|SIGSEGV|SIGABRT|Abort message|UnsatisfiedLinkError' "$RUNNER_TEMP/diagnostics/logcat.txt"; then
+            if grep -Eiq 'FATAL EXCEPTION|Fatal signal|SIGSEGV|SIGABRT|Abort message|UnsatisfiedLinkError' "$DIAG/logcat.txt"; then
               echo "::error::Android reported a fatal Java/JNI/native startup error."
               exit 1
             fi
-            if ! grep -q 'GbaGameActivity' "$RUNNER_TEMP/diagnostics/activities.txt"; then
+            if ! grep -q 'GbaGameActivity' "$DIAG/activities.txt"; then
               echo "::error::GbaGameActivity is not present in the activity stack after launch."
               exit 1
             fi
