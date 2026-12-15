@@ -63,17 +63,41 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: |
-            set -euo pipefail
+            # The emulator action runs this script through /bin/sh, not Bash.
+            # Keep it POSIX-compatible and collect diagnostics before assertions.
+            set -eu
             APK="${{ steps.apk.outputs.path }}"
+            DIAG="$RUNNER_TEMP/gameport-studio-diagnostics"
+            mkdir -p "$DIAG"
             adb wait-for-device
             adb install -r "$APK"
             adb logcat -c
-            adb shell monkey -p com.nodex.gameportstudio 1
+            adb shell am force-stop com.nodex.gameportstudio || true
+            adb shell monkey -p com.nodex.gameportstudio 1 || true
             sleep 12
-            adb shell pidof com.nodex.gameportstudio
-            adb shell dumpsys activity activities | grep -q 'com.nodex.gameportstudio/.MainActivity'
-            adb logcat -d -v threadtime > "$RUNNER_TEMP/gameport-studio-logcat.txt"
-            if grep -Eiq 'FATAL EXCEPTION|Fatal signal|SIGSEGV|SIGABRT|UnsatisfiedLinkError' "$RUNNER_TEMP/gameport-studio-logcat.txt"; then
+            adb logcat -d -v threadtime > "$DIAG/logcat.txt"
+            adb shell dumpsys activity activities > "$DIAG/activities.txt" 2>&1 || true
+            adb shell pidof com.nodex.gameportstudio > "$DIAG/pid.txt" 2>&1 || true
+            echo "--- startup logcat ---"
+            grep -Ei 'GamePort|FATAL EXCEPTION|Fatal signal|SIGSEGV|SIGABRT|UnsatisfiedLinkError|AndroidRuntime' "$DIAG/logcat.txt" | tail -n 160 || true
+            if grep -Eiq 'FATAL EXCEPTION|Fatal signal|SIGSEGV|SIGABRT|UnsatisfiedLinkError' "$DIAG/logcat.txt"; then
               echo "::error::GamePort Studio crashed during startup."
               exit 1
             fi
+            if [ ! -s "$DIAG/pid.txt" ]; then
+              echo "::error::GamePort Studio process exited after launch."
+              exit 1
+            fi
+            if ! grep -q 'com.nodex.gameportstudio/.MainActivity' "$DIAG/activities.txt"; then
+              echo "::error::MainActivity is not the active app activity."
+              exit 1
+            fi
+
+      - name: Upload startup diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GamePort-Studio-Android-startup-diagnostics
+          path: ${{ runner.temp }}/gameport-studio-diagnostics/
+          if-no-files-found: warn
+          retention-days: 14
