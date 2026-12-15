@@ -31,7 +31,7 @@ jobs:
               print("Synthetic homebrew smoke-test requested.")
               sys.exit(0)
           import re
-          match = re.fullmatch(r"GAMEPORT_ROM_PATH: (build-inputs/gb-[0-9]+\\.gz)", body)
+          match = re.fullmatch(r"GAMEPORT_ROM_PATH: (build-inputs/gb-[0-9]+\.gz)", body)
           if not match:
               print("Missing or invalid compressed ROM file reference.")
               sys.exit(1)
@@ -95,7 +95,7 @@ jobs:
               raw[0x14D] = checksum
               print("Generated original 32 KiB synthetic Game Boy test ROM.")
           else:
-              match = re.fullmatch(r"GAMEPORT_ROM_PATH: (build-inputs/gb-[0-9]+\\.gz)", body)
+              match = re.fullmatch(r"GAMEPORT_ROM_PATH: (build-inputs/gb-[0-9]+\.gz)", body)
               if not match:
                   raise SystemExit("Missing or invalid compressed ROM file reference.")
               compressed_path = pathlib.Path(match.group(1))
@@ -166,6 +166,29 @@ jobs:
               issue_number: context.issue.number,
               body: `<!-- GAMEPORT_BUILD_READY -->\n✅ **APK listo.**\n\nDescarga: ${releaseUrl}\n\nPuedes abrir este enlace desde GamePort Studio.`
             });
+
+      - name: Delete temporary compressed GB ROM from repository
+        if: always() && github.event.issue.body != 'GAMEPORT_SYNTHETIC_TEST'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const body = context.payload.issue.body || "";
+            const match = body.match(/^GAMEPORT_ROM_PATH: (build-inputs\\/gb-[0-9]+\\.gz)$/);
+            if (!match) return;
+            const path = match[1];
+            try {
+              const file = await github.rest.repos.getContent({
+                owner: context.repo.owner, repo: context.repo.repo, path
+              });
+              if (Array.isArray(file.data) || !file.data.sha) return;
+              await github.rest.repos.deleteFile({
+                owner: context.repo.owner, repo: context.repo.repo, path,
+                message: "Remove temporary compressed GB build input",
+                sha: file.data.sha
+              });
+            } catch (error) {
+              core.warning("Could not remove temporary ROM file: " + error.message);
+            }
 
       - name: Remove ROM payload from the build request
         if: always()
