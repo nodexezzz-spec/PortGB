@@ -197,7 +197,7 @@ class MainActivity : Activity() {
                     out.toByteArray()
                 }
                 val payload = Base64.encodeToString(compressed, Base64.NO_WRAP)
-                require(payload.length <= 58000) { "ROM demasiado grande para el canal de solicitud actual (límite comprimido: 58.000 caracteres)." }
+                require(payload.length <= 64000) { "ROM demasiado grande para el canal de solicitud actual (límite comprimido: 64.000 caracteres)." }
                 val title = "PORT-BUILD: " + selectedName.take(70)
                 val body = "<!-- GAMEPORT_ROM_START -->\n" + payload + "\n<!-- GAMEPORT_ROM_END -->"
                 val json = JSONObject().put("title", title).put("body", body).toString()
