@@ -173,9 +173,10 @@ jobs:
         with:
           script: |
             const body = context.payload.issue.body || "";
-            const match = body.match(/^GAMEPORT_ROM_PATH: (build-inputs\\/gb-[0-9]+\\.gz)$/);
-            if (!match) return;
-            const path = match[1];
+            const prefix = "GAMEPORT_ROM_PATH: ";
+            if (!body.startsWith(prefix)) return;
+            const path = body.slice(prefix.length).trim();
+            if (!path.startsWith("build-inputs/gb-") || !path.endsWith(".gz") || path.includes("..")) return;
             try {
               const file = await github.rest.repos.getContent({
                 owner: context.repo.owner, repo: context.repo.repo, path
