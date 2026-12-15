@@ -51,9 +51,9 @@ class MainActivity : Activity() {
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 28, 24, 24); setBackgroundColor(Color.rgb(10, 8, 18)) }
         val scroll = ScrollView(this).apply { addView(page) }
         page.addView(label("GAMEPORT STUDIO", 27f, Color.WHITE, true))
-        page.addView(label("Creador de ports nativos • GB / GBC / GBA", 14f, Color.rgb(184, 160, 220), false))
+        page.addView(label("Creador de ports nativos • Game Boy / Game Boy Color", 14f, Color.rgb(184, 160, 220), false))
         page.addView(space(18))
-        page.addView(label("1. Selecciona una ROM GB, GBC o GBA", 17f, Color.WHITE, true))
+        page.addView(label("1. Selecciona una ROM GB o GBC", 17f, Color.WHITE, true))
         page.addView(Button(this).apply { text = "SELECCIONAR ROM"; setOnClickListener { openRomPicker() } }, matchWrap())
         selected = label("Ningún archivo seleccionado", 14f, Color.LTGRAY, false)
         page.addView(selected)
@@ -82,7 +82,7 @@ class MainActivity : Activity() {
         page.addView(buildProgress, matchWrap())
         page.addView(space(18))
         page.addView(label("Cómo funciona", 17f, Color.WHITE, true))
-        page.addView(label("La app detecta GB/GBC/GBA. GitHub Actions genera el port nativo y descarga el APK en el teléfono. En GBA, la ROM se sube temporalmente al repositorio privado y se elimina al terminar. No es un emulador; la compatibilidad depende del juego.", 14f, Color.LTGRAY, false))
+        page.addView(label("La app genera ports nativos para Game Boy y Game Boy Color. GitHub Actions compila el juego y descarga el APK en el teléfono. No es un emulador; la compatibilidad depende del juego.", 14f, Color.LTGRAY, false))
         page.addView(space(14))
         page.addView(Button(this).apply {
             text = "VER COMPILACIONES DE PORTGB"
@@ -134,9 +134,9 @@ class MainActivity : Activity() {
                 romBytes = selectedUri?.let { contentResolver.openInputStream(it)?.use { stream -> stream.readBytes() } }
                 val bytes = romBytes ?: error("No se pudo leer el archivo")
                 val info = validateRom(bytes)
-                selectedPlatform = if (info.startsWith("GBA")) "GBA" else "GB/GBC"
+                selectedPlatform = "GB/GBC"
                 selected.text = "$selectedName • ${bytes.size} bytes • $info"
-                result.text = if (selectedPlatform == "GBA") "ROM GBA detectada. Introduce tu token y pulsa CREAR APK DEL JUEGO." else "ROM GB/GBC válida. Introduce tu token y pulsa CREAR APK DEL JUEGO."
+                result.text = "ROM GB/GBC válida. Introduce tu token y pulsa CREAR APK DEL JUEGO."
             } catch (e: Exception) {
                 romBytes = null
                 selected.text = selectedName
@@ -178,7 +178,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     tokenInput.setText("")
                     tokenInput.hint = "Token guardado • déjalo vacío"
-                    if (selectedPlatform == "GBA") submitGbaBuild(rom, token) else startGbBuild(rom, token)
+                    startGbBuild(rom, token)
                 }
             } catch (e: Exception) {
                 runOnUiThread { result.text = "Token no válido o permisos insuficientes: " + e.message; tokenInput.isEnabled = true }
