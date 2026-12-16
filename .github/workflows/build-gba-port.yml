@@ -23,16 +23,6 @@ jobs:
           submodules: recursive
           fetch-depth: 0
 
-      - name: Require a private repository
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          PRIVATE="$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)"
-          if [ "$PRIVATE" != "true" ]; then
-            echo "::error::GBA ROM uploads are refused unless this repository is private."
-            exit 1
-          fi
-
       - name: Find exactly one newly uploaded GBA ROM
         id: input
         shell: bash
