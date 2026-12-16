@@ -110,7 +110,18 @@ if needle not in s: raise SystemExit("Expected generated Android runtime source 
 p.write_text(s.replace(needle, replacement, 1))
 PY
 
-echo "Compiling ARM64 Android APK..."
+# Optional ABI override, used by the emulator launch test (x86_64). Ports for phones stay arm64-v8a.
+ANDROID_ABI="${GAMEPORT_ANDROID_ABI:-arm64-v8a}"
+if [[ "$ANDROID_ABI" != "arm64-v8a" ]]; then
+  case "$ANDROID_ABI" in
+    x86_64|armeabi-v7a|x86) ;;
+    *) echo "ERROR: Unsupported GAMEPORT_ANDROID_ABI: $ANDROID_ABI" >&2; exit 2 ;;
+  esac
+  sed -i "s/abiFilters \"arm64-v8a\"/abiFilters \"$ANDROID_ABI\"/" "$OUTPUT/android/app/build.gradle"
+  grep -q "abiFilters \"$ANDROID_ABI\"" "$OUTPUT/android/app/build.gradle"
+fi
+
+echo "Compiling $ANDROID_ABI Android APK..."
 SDL2_SOURCE_DIR="$SDL2_SOURCE" gradle --no-daemon -p "$OUTPUT/android" :app:assembleDebug
 APK="$OUTPUT/android/app/build/outputs/apk/debug/app-debug.apk"
 test -s "$APK"
