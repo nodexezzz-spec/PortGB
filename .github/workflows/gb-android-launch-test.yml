@@ -1,0 +1,118 @@
+name: GB/GBC Android launch test
+
+# Builds a freely licensed Game Boy Color homebrew game (uCity, GPLv3) with the same
+# script used for real ports, boots it in an Android emulator and records whether it
+# opens, so launch crashes are caught with their log instead of on a phone.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  launch-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+
+      - name: Install Android SDK and NDK
+        run: |
+          sdkmanager "platforms;android-34" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Install native build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ python3 git
+
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Checkout SDL2 source
+        run: |
+          git clone --depth 1 --branch release-2.30.11 https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/SDL2"
+          test -f "$RUNNER_TEMP/SDL2/CMakeLists.txt"
+
+      - name: Download the open-source GBC test game
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/ucity.gbc" https://github.com/AntonioND/ucity/releases/download/v1.3/ucity.gbc
+          test "$(stat -c%s "$RUNNER_TEMP/ucity.gbc")" = "131072"
+
+      - name: Generate and compile the port for the emulator
+        env:
+          GAMEPORT_ANDROID_ABI: x86_64
+        run: |
+          bash tools/build-gb-android-port.sh \
+            --rom "$RUNNER_TEMP/ucity.gbc" \
+            --output "$RUNNER_TEMP/game-port" \
+            --sdl2-source "$RUNNER_TEMP/SDL2" \
+            --package com.nodex.gbclaunchtest \
+            --app-name "GBC launch test"
+          mkdir -p "$RUNNER_TEMP/diag"
+          cp "$RUNNER_TEMP/game-port/android/app/build/outputs/apk/debug/app-debug.apk" "$RUNNER_TEMP/diag/gbc-launch-test.apk"
+          unzip -Z1 "$RUNNER_TEMP/diag/gbc-launch-test.apk" | grep '^lib/'
+
+      - name: Write the launch script
+        run: |
+          cat > "$RUNNER_TEMP/launch.sh" <<'SH'
+          set +e
+          DIAG="$RUNNER_TEMP/diag"
+          APP=com.nodex.gbclaunchtest
+          adb wait-for-device
+          adb install -r "$DIAG/gbc-launch-test.apk"; INSTALL=$?
+          adb logcat -c
+          adb shell am start -W -n "$APP/.GameActivity"; LAUNCH=$?
+          sleep 40
+          adb shell pidof "$APP" > "$DIAG/pid.txt"
+          adb exec-out screencap -p > "$DIAG/screen.png"
+          adb logcat -d -v threadtime > "$DIAG/logcat.txt"
+          adb shell dumpsys activity activities > "$DIAG/activities.txt"
+          adb shell run-as "$APP" ls -laR files > "$DIAG/files.txt" 2>&1
+          echo "install=$INSTALL launch=$LAUNCH pid=$(cat "$DIAG/pid.txt")"
+          echo "--- app log lines ---"
+          grep -E 'SDL|GBRT|gbclaunchtest|libmain|DEBUG   :|AndroidRuntime|linker' "$DIAG/logcat.txt" | tail -n 200
+          echo "--- fatal scan ---"
+          grep -Ein 'FATAL EXCEPTION|Fatal signal|SIGSEGV|SIGABRT|Abort message|UnsatisfiedLinkError|Assertion' "$DIAG/logcat.txt"
+          echo "--- files ---"; cat "$DIAG/files.txt"
+          if [ "$INSTALL" -ne 0 ] || [ "$LAUNCH" -ne 0 ]; then echo "::error::Install or launch command failed."; exit 1; fi
+          if [ ! -s "$DIAG/pid.txt" ]; then echo "::error::The game closed within 40 seconds of opening."; exit 1; fi
+          if grep -Eiq 'FATAL EXCEPTION|Fatal signal|UnsatisfiedLinkError' "$DIAG/logcat.txt"; then echo "::error::Android reported a fatal error."; exit 1; fi
+          echo "RESULT: the GBC port opened and was still running after 40 seconds."
+          SH
+
+      - name: Open the port in an Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash "$RUNNER_TEMP/launch.sh"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gbc-launch-test-diagnostics
+          path: ${{ runner.temp }}/diag
+          if-no-files-found: warn
+          retention-days: 7
